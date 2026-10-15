@@ -8,14 +8,42 @@ import type { ExtensionMessage } from '../types';
 
 console.log('[getdiff] Dashboard bridge content script initialized');
 
-// 1. Forward incoming feed telemetry from background worker to the dashboard page
+let port: chrome.runtime.Port | null = null;
+
+function connectPort() {
+  try {
+    port = chrome.runtime.connect({ name: 'getdiff-dashboard' });
+    console.log('[getdiff] Bridge connected to extension background service worker via Port');
+
+    port.onMessage.addListener((message: ExtensionMessage) => {
+      if (message.type === 'GETDIFF_FEED_TELEMETRY') {
+        console.log(`[getdiff] Bridge forwarding ${message.event.platform} event to page:`, message.event.caption);
+        window.postMessage(message, '*');
+      }
+    });
+
+    port.onDisconnect.addListener(() => {
+      console.log('[getdiff] Bridge port disconnected, reconnecting in 1s…');
+      port = null;
+      setTimeout(connectPort, 1000);
+    });
+  } catch (err) {
+    console.warn('[getdiff] Bridge port connection failed', err);
+    setTimeout(connectPort, 2000);
+  }
+}
+
+connectPort();
+
+// Also listen for one-off runtime messages as a fallback
 chrome.runtime.onMessage.addListener((message: ExtensionMessage) => {
   if (message.type === 'GETDIFF_FEED_TELEMETRY') {
+    console.log(`[getdiff] Bridge forwarding via onMessage:`, message.event.caption);
     window.postMessage(message, '*');
   }
 });
 
-// 2. Announce extension presence to the page
+// Announce extension presence to the page
 function announcePresence() {
   window.postMessage(
     {
@@ -26,7 +54,6 @@ function announcePresence() {
   );
 }
 
-// 3. Listen for page pings
 window.addEventListener('message', (event) => {
   if (event.source !== window) return;
   if (event.data?.type === 'GETDIFF_PING') {
@@ -34,5 +61,5 @@ window.addEventListener('message', (event) => {
   }
 });
 
-// Announce immediately on load
+// Announce immediately on script load
 announcePresence();

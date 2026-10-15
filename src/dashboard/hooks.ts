@@ -164,15 +164,20 @@ export function useExtensionBridge(activeSessionId: string | null, enabled: bool
 
       if (data?.type === 'GETDIFF_FEED_TELEMETRY' && data.event) {
         setEventCount((c) => c + 1);
-        if (enabled && activeSessionId) {
-          const feedEvent: FeedEvent = {
-            ...data.event,
-            sessionId: activeSessionId,
-            source: 'extension',
-          };
-          await db.events.add(feedEvent);
-          profiler.notify(activeSessionId);
-        }
+        console.log(`[getdiff] Dashboard received ${data.event.platform} telemetry:`, data.event.caption, {
+          enabled,
+          activeSessionId,
+        });
+
+        const targetSid = (enabled && activeSessionId) ? activeSessionId : 'ext-live';
+        const feedEvent: FeedEvent = {
+          ...data.event,
+          sessionId: targetSid,
+          source: 'extension',
+        };
+
+        await db.events.add(feedEvent);
+        profiler.notify(targetSid);
       }
     };
 

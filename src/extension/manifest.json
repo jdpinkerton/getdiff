@@ -4,7 +4,8 @@
   "version": "0.1.0",
   "description": "100% client-side sousveillance: audits what TikTok, YouTube, and Reddit algorithms infer about you in real time.",
   "permissions": [
-    "storage"
+    "storage",
+    "tabs"
   ],
   "host_permissions": [
     "*://*.tiktok.com/*",
