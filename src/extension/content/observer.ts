@@ -15,7 +15,7 @@ export class DOMFeedObserver {
   constructor(private extractor: FeedItemExtractor) {
     this.intersectionObserver = new IntersectionObserver(
       (entries) => this.handleIntersections(entries),
-      { threshold: 0.55 },
+      { threshold: 0.35 },
     );
 
     this.mutationObserver = new MutationObserver(() => this.scan());
@@ -24,7 +24,7 @@ export class DOMFeedObserver {
   start() {
     this.scan();
     this.mutationObserver.observe(document.body, { childList: true, subtree: true });
-    console.log(`[getdiff] Feed observer started for selector: ${this.extractor.selector}`);
+    console.log(`[getdiff] Feed observer active for: ${this.extractor.selector}`);
   }
 
   stop() {
@@ -61,8 +61,8 @@ export class DOMFeedObserver {
           const dwellMs = now - startTime;
           this.activeEntries.delete(el);
 
-          // Only emit if user lingered at least 600ms (filter out rapid scroll-by flickers)
-          if (dwellMs >= 600) {
+          // Emit if user paused for at least 400ms
+          if (dwellMs >= 400) {
             this.emit(el, dwellMs);
           }
         }
@@ -81,13 +81,14 @@ export class DOMFeedObserver {
         dwellMs,
       };
 
+      console.log(`[getdiff] Emitting ${event.platform} item:`, event.caption, `(dwell ${(dwellMs/1000).toFixed(1)}s)`);
+
       const msg: ExtensionFeedMessage = {
         type: 'GETDIFF_FEED_TELEMETRY',
         event,
       };
 
       chrome.runtime.sendMessage(msg).catch((err: unknown) => {
-        // Suppress expected error if no receiver is active
         if (!String(err).includes('Receiving end does not exist')) {
           console.warn('[getdiff] Failed to dispatch feed telemetry', err);
         }
