@@ -5,7 +5,7 @@
 
 ---
 
-## Current Status: Phase 2 Complete (Awaiting Browser Verification)
+## Current Status: Phase 3 Complete (Awaiting Browser Verification)
 
 ### Phase 1: Foundation & Simulation Loop ✅
 - [x] **Universal Context & Rules:** `AGENTS.md`, `CLAUDE.md`, and `PROGRESS.md` initialized and synchronized.
@@ -49,45 +49,61 @@
   - Real-time progress bar reporting decompression and parsing percentages.
   - Interactive 7 (days) × 24 (hours) GitHub-style activity heatmap with hover frequency inspection and peak time detection.
   - Categorized chips for official Inferred Interests and targeting Advertisers.
-  - Multi-archive switching and deletion.
 - [x] **The "Identity Diff" View (`src/dashboard/components/IdentityDiffView.tsx`):**
   - Git diff interface comparing official admitted tags (`-` Red) against real-time inferred shadow profile tags (`+` Green).
   - Semantic fuzzy-matching & domain clustering (`Software Development` ↔ `Software Engineering`, `Hiking & Camping` ↔ `Outdoors & Hiking`).
   - Metrics breakdown: Confirmed Overlap, Stale/Official Only (`-`), Subconscious/Latent Signals (`+`), and Jaccard alignment score.
   - Toggle between Split Diff (side-by-side) and Unified Diff.
+
+---
+
+### Phase 3: Manifest V3 Extension Bridge ✅
+- [x] **Manifest V3 Core (`src/extension/manifest.json`):**
+  - Declarative configuration with `background.service_worker`, content scripts, and host permissions for TikTok, YouTube, Reddit, and localhost.
+- [x] **Viewport & Dwell-Time Engine (`src/extension/content/observer.ts`):**
+  - Resilient `DOMFeedObserver` combining `IntersectionObserver` (threshold 0.55) and `MutationObserver`.
+  - Accurately clocks viewport residence in milliseconds and filters out sub-600ms scroll flickers.
+- [x] **Platform DOM Scrapers (`src/extension/content/`):**
+  - `tiktok.ts`: Scrapes video author, captions, hashtags, and sponsored ad tags.
+  - `youtube.ts`: Observes YouTube Shorts & Feed items, extracts titles, channel names, and ad badges.
+  - `reddit.ts`: Observes Reddit posts, extracts subreddits, titles, and promoted markers.
+- [x] **Service Worker & Dashboard Bridge:**
+  - `background.ts`: Service worker managing connections, updating extension action badge count, and relaying events.
+  - `bridge.ts`: Injected into localhost dashboard tab; handles bidirectional handshake (`GETDIFF_PING`/`PONG`) and forwards telemetry via `window.postMessage`.
+  - `hooks.ts`: Added `useExtensionBridge()` hook in React that automatically routes real feed events into local `IndexedDB` and notifies the profiler.
+- [x] **Dedicated Extension Build Target:**
+  - `vite.extension.config.ts`: Independent bundler producing loadable extension in `dist-extension/` with automated manifest copying.
+  - Added `npm run build:extension` and `npm run build:all` scripts.
 - [x] **Verification:**
   - TypeScript check: `npx.cmd tsc -b` passes (exit 0).
-  - Production build: `npx.cmd vite build` bundles cleanly with dedicated `parser.worker.js` chunk.
-  - Automated test: `node scripts/smoke-test-phase2.mjs` verifies parsing and 7×24 heatmap calculation.
+  - Dual build: `npm run build:all` compiles both web app (`dist/`) and extension (`dist-extension/`) cleanly.
+  - Automated test: `node scripts/smoke-test-phase3.mjs` verifies Manifest V3 compatibility and bundled artifacts.
 
 ---
 
-### Phase 3: Manifest V3 Extension Bridge ⏳ (Next)
-- [ ] Manifest V3 structure (`src/extension/manifest.json`).
-- [ ] Content script for DOM observation on TikTok and YouTube feeds (captions, hashtags, sponsored disclosures, watch dwell time via `IntersectionObserver`).
-- [ ] Extension service worker and cross-context message bridge piping live events into the Dashboard's IndexedDB.
+### Phase 4: Portfolio Polish & Zero-Trust Verification ⏳ (Next)
+- [ ] Interactive "Zero-Trust Network Inspector" modal/badge proving 0 bytes of personal data leave `localhost`.
+- [ ] Visual telemetry audit log and exportable cryptographic proof.
 
 ---
 
-### Phase 4: Portfolio Polish & Zero-Trust Verification ⏳
-- [ ] Interactive "Zero-Trust Network Inspector" badge proving 0 bytes of personal data leave `localhost`.
-- [ ] Visual audit log and exportable cryptographic proof.
+## How to Run & Test Phase 3
 
----
-
-## How to Run & Test Phase 2
-
-Start the local Vite dev server:
+### 1. Build the Extension
 ```powershell
-npm.cmd run dev
+npm.cmd run build:extension
 ```
+This generates the loadable unpacked extension in `dist-extension/`.
 
-1. Open `http://localhost:5173`.
-2. Click the **"History Mode"** tab in the navigation bar.
-3. Click **"Load Demo TikTok Export (1-Click)"** (or click *"Download sample-tiktok-export.zip"* and drag it into the dropzone).
-4. Inspect the interactive 7×24 Activity Heatmap: hover over hour cells to inspect video view frequencies and note peak doomscrolling hours.
-5. Review the official *Inferred Interests* and *Targeting Advertisers* lists.
-6. Click **"Identity Diff"** (or click *"Compare in Identity Diff →"*):
-   - Toggle between **Split Diff** and **Unified Diff**.
-   - Note the confirmed overlap (`=`): *Software Development / Engineering*, *Hiking & Camping*, *Craft Beer*.
-   - Note the unadmitted latent signals (`+` Green) that the live feed caught but the official platform settings sanitized (*Burnout / Work Stress*, *Career Change Ideation*, *Mental Health App targeting*).
+### 2. Load the Extension in Chrome / Brave / Edge
+1. Navigate to `chrome://extensions`.
+2. Toggle on **Developer mode** (top right corner).
+3. Click **Load unpacked** (top left).
+4. Select the `getdiff/dist-extension` directory.
+
+### 3. Test Live Feed Telemetry
+1. Open the dashboard at `http://localhost:5173`.
+2. In the left panel under **Feed Telemetry Source**, switch to **"Browser Extension"**.
+3. Note the green connection badge: `● Extension Connected (v0.1.0)`.
+4. Open a new tab to [TikTok](https://www.tiktok.com), [YouTube Shorts](https://www.youtube.com/shorts), or [Reddit](https://www.reddit.com).
+5. Scroll through a few videos or posts; watch the `getdiff` dashboard capture the live dwell-times, author handles, and ad disclosures, and see the local AI update your shadow profile in real time!

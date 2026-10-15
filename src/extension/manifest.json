@@ -1,0 +1,45 @@
+{
+  "manifest_version": 3,
+  "name": "getdiff · Zero-Trust Algorithmic Auditor",
+  "version": "0.1.0",
+  "description": "100% client-side sousveillance: audits what TikTok, YouTube, and Reddit algorithms infer about you in real time.",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "*://*.tiktok.com/*",
+    "*://*.youtube.com/*",
+    "*://*.reddit.com/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://*.tiktok.com/*"],
+      "js": ["content/tiktok.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["*://*.youtube.com/*"],
+      "js": ["content/youtube.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["*://*.reddit.com/*"],
+      "js": ["content/reddit.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["http://localhost/*", "http://127.0.0.1/*"],
+      "js": ["content/bridge.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "getdiff Algorithmic Auditor"
+  }
+}

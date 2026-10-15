@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Activity, GitCompareArrows, History, Lock } from 'lucide-react';
 import { db } from '@/shared/db';
 import { engineController } from '@/ai/engine';
-import { useProfilerStatus, useSimulation } from './hooks';
+import { useExtensionBridge, useProfilerStatus, useSimulation } from './hooks';
 import { FeedStream } from './components/FeedStream';
 import { EngineSelector } from './components/EngineSelector';
 import { SimulationControls } from './components/SimulationControls';
@@ -51,6 +51,7 @@ function ZeroTrustBadge() {
 
 function LiveView({ sim }: { sim: ReturnType<typeof useSimulation> }) {
   const { busy } = useProfilerStatus();
+  const extBridge = useExtensionBridge(sim.sessionId, sim.sourceMode === 'extension');
   const sid = sim.sessionId ?? '';
 
   const events = useLiveQuery(
@@ -67,10 +68,15 @@ function LiveView({ sim }: { sim: ReturnType<typeof useSimulation> }) {
   return (
     <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[280px_minmax(0,1fr)_minmax(0,1.3fr)]">
       <div className="flex flex-col gap-4">
-        <SimulationControls sim={sim} />
+        <SimulationControls
+          sim={sim}
+          extensionInstalled={extBridge.installed}
+          extensionVersion={extBridge.version}
+          extensionEventCount={extBridge.eventCount}
+        />
         <EngineSelector />
       </div>
-      <FeedStream events={events} total={total} running={sim.running} />
+      <FeedStream events={events} total={total} running={sim.running || sim.sourceMode === 'extension'} />
       <ShadowProfilePanel profile={profile} busy={busy} persona={sim.persona} />
     </div>
   );
