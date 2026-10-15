@@ -1,15 +1,23 @@
 import type { FeedEvent } from '@/shared/types';
 import type { ExtensionFeedMessage } from '../types';
 
+export interface TelemetryContext {
+  dwellMs: number;
+  playbackRate: number;
+  hoverMs: number;
+  textSelected: boolean;
+}
+
 export interface FeedItemExtractor {
   selector: string;
-  extract(element: HTMLElement, dwellMs: number): Omit<FeedEvent, 'sessionId' | 'dwellMs'> | null;
+  extract(element: HTMLElement, ctx: TelemetryContext): Omit<FeedEvent, 'sessionId' | 'dwellMs'> | null;
 }
 
 export class DOMFeedObserver {
   private intersectionObserver: IntersectionObserver;
   private mutationObserver: MutationObserver;
   private activeEntries = new Map<HTMLElement, number>();
+  private hoverEntries = new WeakMap<HTMLElement, { start?: number; total: number }>();
   private observedElements = new WeakSet<HTMLElement>();
 
   constructor(private extractor: FeedItemExtractor) {
@@ -38,6 +46,24 @@ export class DOMFeedObserver {
     elements.forEach((el) => {
       if (!this.observedElements.has(el)) {
         this.observedElements.add(el);
+        this.hoverEntries.set(el, { total: 0 });
+
+        // Track cursor hover residence
+        el.addEventListener('mouseenter', () => {
+          const entry = this.hoverEntries.get(el) ?? { total: 0 };
+          entry.start = Date.now();
+          this.hoverEntries.set(el, entry);
+        });
+
+        el.addEventListener('mouseleave', () => {
+          const entry = this.hoverEntries.get(el);
+          if (entry?.start) {
+            entry.total += Date.now() - entry.start;
+            entry.start = undefined;
+            this.hoverEntries.set(el, entry);
+          }
+        });
+
         this.intersectionObserver.observe(el);
       }
     });
@@ -50,38 +76,66 @@ export class DOMFeedObserver {
       const el = entry.target as HTMLElement;
 
       if (entry.isIntersecting) {
-        // Element entered viewport
         if (!this.activeEntries.has(el)) {
           this.activeEntries.set(el, now);
         }
       } else {
-        // Element left viewport
         const startTime = this.activeEntries.get(el);
         if (startTime) {
           const dwellMs = now - startTime;
           this.activeEntries.delete(el);
 
-          // Emit if user paused for at least 400ms
           if (dwellMs >= 400) {
-            this.emit(el, dwellMs);
+            // 1. Video playback speed
+            const video = el.querySelector<HTMLVideoElement>('video');
+            const playbackRate = video && video.playbackRate ? video.playbackRate : 1.0;
+
+            // 2. Mouse hover time
+            const hover = this.hoverEntries.get(el);
+            let hoverMs = hover ? hover.total : 0;
+            if (hover?.start) hoverMs += now - hover.start;
+
+            // 3. Text selection
+            const sel = window.getSelection();
+            const textSelected = Boolean(
+              sel && sel.toString().trim().length >= 3 && el.contains(sel.anchorNode),
+            );
+
+            this.emit(el, { dwellMs, playbackRate, hoverMs, textSelected });
           }
         }
       }
     }
   }
 
-  private emit(element: HTMLElement, dwellMs: number) {
+  private emit(element: HTMLElement, ctx: TelemetryContext) {
     try {
-      const partial = this.extractor.extract(element, dwellMs);
+      const partial = this.extractor.extract(element, ctx);
       if (!partial) return;
 
       const event: FeedEvent = {
         ...partial,
         sessionId: 'live-extension',
-        dwellMs,
+        dwellMs: ctx.dwellMs,
+        playbackRate: ctx.playbackRate !== 1.0 ? ctx.playbackRate : undefined,
+        hoverMs: ctx.hoverMs > 300 ? Math.round(ctx.hoverMs) : undefined,
+        textSelected: ctx.textSelected || undefined,
       };
 
-      console.log(`[getdiff] Emitting ${event.platform} item:`, event.caption, `(dwell ${(dwellMs/1000).toFixed(1)}s)`);
+      const extraInfo = [
+        event.playbackRate ? `${event.playbackRate}x speed` : '',
+        event.hoverMs ? `hovered ${(event.hoverMs / 1000).toFixed(1)}s` : '',
+        event.textSelected ? 'highlighted text' : '',
+        event.interaction !== 'none' ? event.interaction : '',
+      ]
+        .filter(Boolean)
+        .join(', ');
+
+      console.log(
+        `[getdiff] Emitting ${event.platform} item:`,
+        event.caption,
+        `(dwell ${(ctx.dwellMs / 1000).toFixed(1)}s${extraInfo ? `, ${extraInfo}` : ''})`,
+      );
 
       const msg: ExtensionFeedMessage = {
         type: 'GETDIFF_FEED_TELEMETRY',

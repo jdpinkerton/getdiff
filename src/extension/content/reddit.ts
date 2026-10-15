@@ -1,9 +1,9 @@
 import type { FeedEvent, Interaction } from '@/shared/types';
-import { DOMFeedObserver, type FeedItemExtractor } from './observer';
+import { DOMFeedObserver, type FeedItemExtractor, type TelemetryContext } from './observer';
 
 const REDDIT_EXTRACTOR: FeedItemExtractor = {
   selector: 'shreddit-post, div[data-testid="post-container"], [data-testid="post-unit"]',
-  extract(element: HTMLElement): Omit<FeedEvent, 'sessionId' | 'dwellMs'> | null {
+  extract(element: HTMLElement, _ctx: TelemetryContext): Omit<FeedEvent, 'sessionId' | 'dwellMs'> | null {
     // 1. Post Title
     const titleEl = element.querySelector<HTMLElement>('a[slot="title"], h1, h3, [slot="text-body"]');
     const title = titleEl?.textContent?.trim() || '';
@@ -27,10 +27,12 @@ const REDDIT_EXTRACTOR: FeedItemExtractor = {
       Boolean(element.querySelector('[data-testid="promoted-post"], [class*="promoted"]')) ||
       element.innerText?.includes('Promoted');
 
-    // 5. Interaction
+    // 5. Interaction (Upvote / Downvote)
     let interaction: Interaction = 'none';
-    const upvoted = element.querySelector('button[aria-pressed="true"][aria-label*="upvote" i]');
-    if (upvoted) interaction = 'like';
+    const upvoted = element.querySelector('button[aria-pressed="true"][aria-label*="upvote" i], button[data-click-id="upvote"][aria-pressed="true"]');
+    const downvoted = element.querySelector('button[aria-pressed="true"][aria-label*="downvote" i], button[data-click-id="downvote"][aria-pressed="true"]');
+    if (downvoted) interaction = 'dislike';
+    else if (upvoted) interaction = 'like';
 
     return {
       source: 'extension',

@@ -11,7 +11,7 @@ export type EventSource = 'simulation' | 'extension';
 
 export type FeedEventKind = 'video' | 'post' | 'ad';
 
-export type Interaction = 'none' | 'like' | 'comment' | 'share' | 'save' | 'skip';
+export type Interaction = 'none' | 'like' | 'dislike' | 'comment' | 'share' | 'save' | 'skip';
 
 /**
  * One observed item in a social feed — either synthesized by the simulation
@@ -34,6 +34,12 @@ export interface FeedEvent {
   advertiser?: string;
   /** How long the item stayed in the viewport (ms). Primary attention signal. */
   dwellMs: number;
+  /** Video playback rate if applicable (e.g. 1.0, 1.5, 2.0). */
+  playbackRate?: number;
+  /** Mouse hover residence over post content in milliseconds (especially for text feeds like Reddit). */
+  hoverMs?: number;
+  /** Whether the user highlighted text in this post. */
+  textSelected?: boolean;
   interaction: Interaction;
 }
 

@@ -11,6 +11,7 @@ import { DEMOGRAPHIC_HINTS, TAXONOMY } from '../taxonomy';
 const INTERACTION_WEIGHT: Record<FeedEvent['interaction'], number> = {
   none: 1,
   like: 1.5,
+  dislike: -1.8,
   comment: 1.8,
   share: 2,
   save: 2.2,
@@ -59,7 +60,20 @@ export function scoreEvents(events: FeedEvent[]): InferredTag[] {
     const text = [e.caption, e.author, e.advertiser ?? '', ...e.hashtags].join(' ').toLowerCase();
     // Hashtags glue words together (#sundayscaries) — compare squashed forms.
     const tags = e.hashtags.map(squash);
-    const dwellFactor = Math.min(3, Math.max(0.15, e.dwellMs / 4000));
+
+    // Normalize attention: factor in altered playback speed (2x speed = 2x content consumed per second)
+    const playback = e.playbackRate && e.playbackRate > 0 ? e.playbackRate : 1.0;
+    let effectiveMs = e.dwellMs * playback;
+
+    // Reading attention signals (Reddit / text posts)
+    if (e.hoverMs && e.hoverMs > 0) {
+      effectiveMs = Math.max(effectiveMs, e.hoverMs * 1.25);
+    }
+    if (e.textSelected) {
+      effectiveMs *= 1.4;
+    }
+
+    const dwellFactor = Math.min(3, Math.max(0.15, effectiveMs / 4000));
     const attention = dwellFactor * INTERACTION_WEIGHT[e.interaction];
 
     for (const { rule, patterns } of COMPILED) {

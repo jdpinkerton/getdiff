@@ -1,9 +1,9 @@
 import type { FeedEvent, Interaction } from '@/shared/types';
-import { DOMFeedObserver, type FeedItemExtractor } from './observer';
+import { DOMFeedObserver, type FeedItemExtractor, type TelemetryContext } from './observer';
 
 const TIKTOK_EXTRACTOR: FeedItemExtractor = {
   selector: '[data-e2e="recommend-list-item-container"], [class*="DivItemContainer"], [data-e2e="feed-item"]',
-  extract(element: HTMLElement): Omit<FeedEvent, 'sessionId' | 'dwellMs'> | null {
+  extract(element: HTMLElement, _ctx: TelemetryContext): Omit<FeedEvent, 'sessionId' | 'dwellMs'> | null {
     // 1. Author
     const authorEl = element.querySelector<HTMLElement>('[data-e2e="video-author-uniqueid"], [data-e2e="author-uniqueid"], a[href*="/@"]');
     const author = authorEl?.textContent?.trim().replace(/^@/, '') || 'tiktok_user';
@@ -31,7 +31,9 @@ const TIKTOK_EXTRACTOR: FeedItemExtractor = {
     let interaction: Interaction = 'none';
     const liked = element.querySelector('[data-e2e="like-icon"][fill*="red"], [class*="liked"]');
     const saved = element.querySelector('[data-e2e="bookmark-icon"][fill*="yellow"], [class*="saved"]');
-    if (saved) interaction = 'save';
+    const disliked = element.querySelector('[data-e2e="dislike-icon"][fill*="red"], [data-e2e="dislike-icon"][class*="active"], [class*="disliked"]');
+    if (disliked) interaction = 'dislike';
+    else if (saved) interaction = 'save';
     else if (liked) interaction = 'like';
 
     return {

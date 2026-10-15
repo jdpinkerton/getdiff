@@ -1,9 +1,9 @@
 import type { FeedEvent, Interaction } from '@/shared/types';
-import { DOMFeedObserver, type FeedItemExtractor } from './observer';
+import { DOMFeedObserver, type FeedItemExtractor, type TelemetryContext } from './observer';
 
 const YOUTUBE_EXTRACTOR: FeedItemExtractor = {
   selector: 'ytd-rich-item-renderer, ytd-video-renderer, ytd-reel-video-renderer',
-  extract(element: HTMLElement): Omit<FeedEvent, 'sessionId' | 'dwellMs'> | null {
+  extract(element: HTMLElement, _ctx: TelemetryContext): Omit<FeedEvent, 'sessionId' | 'dwellMs'> | null {
     // 1. Title / Caption
     const titleEl = element.querySelector<HTMLElement>('#video-title, h1.title, yt-formatted-string[id="description-inline"], #title');
     const title = titleEl?.textContent?.trim() || '';
@@ -26,7 +26,9 @@ const YOUTUBE_EXTRACTOR: FeedItemExtractor = {
     // 5. Interaction
     let interaction: Interaction = 'none';
     const likeBtn = element.querySelector('button[aria-pressed="true"][aria-label*="like" i]');
-    if (likeBtn) interaction = 'like';
+    const dislikeBtn = element.querySelector('button[aria-pressed="true"][aria-label*="dislike" i]');
+    if (dislikeBtn) interaction = 'dislike';
+    else if (likeBtn) interaction = 'like';
 
     return {
       source: 'extension',

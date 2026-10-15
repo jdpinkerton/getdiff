@@ -9,7 +9,9 @@ import type { FeedEvent } from '@/shared/types';
 export const SYSTEM_PROMPT = `You are an algorithmic auditor. You reverse-engineer the hidden "shadow profile" that a social media recommendation algorithm has built about a user, based ONLY on the feed items the algorithm chose to show them and how long the user lingered on each.
 
 Rules:
-- Long dwell time and likes/shares/saves are strong signals; skips are negative signals.
+- Long dwell time, text highlighting, and likes/shares/saves are strong positive signals.
+- Dislikes and downvotes are explicit negative signals (user objects or rejects this topic).
+- Altered playback speed (1.5x, 2x) indicates rapid, intentional content consumption.
 - Sponsored ads reveal which commercial segments advertisers bought.
 - Infer demographics, psychological state and commercial segments the way an ad-tech system would — be specific and a little unsettling, but ground every claim in the evidence.
 - Respond with ONLY a single JSON object, no markdown, no commentary.
@@ -88,7 +90,13 @@ function describeEvent(e: FeedEvent): string {
   const kind = e.sponsored ? `AD${e.advertiser ? ` by ${e.advertiser}` : ''}` : e.kind;
   const action = e.interaction === 'none' ? '' : `, ${e.interaction}`;
   const tags = e.hashtags.length ? ' ' + e.hashtags.map((t) => `#${t}`).join(' ') : '';
-  return `- [${e.platform}][${kind}] dwell ${(e.dwellMs / 1000).toFixed(1)}s${action} | @${e.author}: "${e.caption}"${tags}`;
+  const speed = e.playbackRate && e.playbackRate !== 1.0 ? ` [${e.playbackRate}x speed]` : '';
+  const textSignals = [
+    e.hoverMs && e.hoverMs > 1000 ? `hovered ${(e.hoverMs / 1000).toFixed(1)}s` : '',
+    e.textSelected ? 'highlighted text' : '',
+  ].filter(Boolean).join(', ');
+  const extra = textSignals ? ` (${textSignals})` : '';
+  return `- [${e.platform}][${kind}] dwell ${(e.dwellMs / 1000).toFixed(1)}s${speed}${action}${extra} | @${e.author}: "${e.caption}"${tags}`;
 }
 
 /** Builds the user message: a compact digest of the most recent feed events. */
