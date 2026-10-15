@@ -5,6 +5,7 @@ import { Profiler } from '@/ai/profiler';
 import { PERSONAS, SimulationEmitter, getPersona } from '@/simulation';
 import type { FeedEvent } from '@/shared/types';
 import type { ExtensionFeedMessage, ExtensionPongMessage } from '@/extension/types';
+import { networkMonitor } from '@/shared/networkMonitor';
 
 export const profiler = new Profiler(engineController);
 
@@ -203,4 +204,19 @@ export function useEngine() {
 
 export function useProfilerStatus() {
   return useSyncExternalStore(profiler.subscribe, profiler.getSnapshot);
+}
+
+export function useNetworkAudit() {
+  const [data, setData] = useState(() => ({
+    logs: networkMonitor.getLogs(),
+    stats: networkMonitor.getStats(),
+  }));
+
+  useEffect(() => {
+    return networkMonitor.subscribe((logs, stats) => {
+      setData({ logs, stats });
+    });
+  }, []);
+
+  return data;
 }

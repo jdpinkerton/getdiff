@@ -5,7 +5,7 @@
 
 ---
 
-## Current Status: Phase 3 Complete (Awaiting Browser Verification)
+## Current Status: Project Complete (Phases 1-4 Complete & Verified)
 
 ### Phase 1: Foundation & Simulation Loop ✅
 - [x] **Universal Context & Rules:** `AGENTS.md`, `CLAUDE.md`, and `PROGRESS.md` initialized and synchronized.
@@ -74,6 +74,11 @@
 - [x] **Dedicated Extension Build Target:**
   - `vite.extension.config.ts`: Independent bundler producing loadable extension in `dist-extension/` with automated manifest copying.
   - Added `npm run build:extension` and `npm run build:all` scripts.
+- [x] **Telemetry Enhancements:**
+  - Added video playback rate normalization (`dwellMs * playbackRate`).
+  - Added mouse hover dwell tracking for text and card feeds.
+  - Added text selection and highlight detection.
+  - Added dislike and downvote active suppression penalties (`-1.8×` weighting).
 - [x] **Verification:**
   - TypeScript check: `npx.cmd tsc -b` passes (exit 0).
   - Dual build: `npm run build:all` compiles both web app (`dist/`) and extension (`dist-extension/`) cleanly.
@@ -81,29 +86,45 @@
 
 ---
 
-### Phase 4: Portfolio Polish & Zero-Trust Verification ⏳ (Next)
-- [ ] Interactive "Zero-Trust Network Inspector" modal/badge proving 0 bytes of personal data leave `localhost`.
-- [ ] Visual telemetry audit log and exportable cryptographic proof.
+### Phase 4: Portfolio Polish & Zero-Trust Verification ✅
+- [x] **Runtime Network Interceptor (`src/shared/networkMonitor.ts`):**
+  - Seamlessly monkey-patches `window.fetch` and `window.XMLHttpRequest` at boot.
+  - Categorizes all outbound requests (`local_asset`, `model_weights`, `telemetry_probe`, `external`).
+  - Measures request and response payload bytes; verifies strict Zero-Trust invariant: `0 bytes of personal user telemetry exfiltrated`.
+- [x] **Interactive Zero-Trust Network Inspector (`src/dashboard/components/ZeroTrustInspectorModal.tsx`):**
+  - Clickable header badge with pulsating radar indicator (`0 bytes sent · 100% local (Inspect)`).
+  - High-visibility metrics: Outbound User Data (`0 B`), Total Intercepted Calls, Local Sandbox (`IndexedDB`).
+  - Live filterable network request table showing method, target URL, classification, outbound payload bytes, and HTTP status.
+  - "Test Airgap Probe" button that dispatches a synthetic probe and demonstrates real-time request interception in the log.
+  - Sousveillance architecture accordion explaining client-side Web Workers, WebGPU on-device AI, and local-first persistence.
+- [x] **Cryptographic Audit Proof Generator:**
+  - One-click "Export Audit Proof (.json)" and "Copy SHA-256" buttons.
+  - Generates verifiable cryptographic receipts calculating SHA-256 integrity digests of the current IndexedDB shadow profile state alongside browser environment signatures.
+- [x] **Portfolio Documentation & Verification:**
+  - Automated validator: `node scripts/smoke-test-phase4.mjs` verifying production builds, cryptographic digest engines, and zero telemetry dependencies.
+  - Comprehensive production `README.md` initialized.
 
 ---
 
-## How to Run & Test Phase 3
+## How to Run & Test All Phases
 
-### 1. Build the Extension
+### 1. Build Both Web App & Extension
 ```powershell
-npm.cmd run build:extension
+npm.cmd run build:all
 ```
-This generates the loadable unpacked extension in `dist-extension/`.
+Compiles web app to `dist/` and standalone extension to `dist-extension/`.
 
-### 2. Load the Extension in Chrome / Brave / Edge
-1. Navigate to `chrome://extensions`.
-2. Toggle on **Developer mode** (top right corner).
-3. Click **Load unpacked** (top left).
-4. Select the `getdiff/dist-extension` directory.
+### 2. Run Automated Verification Suites
+```powershell
+node scripts/smoke-test-phase3.mjs
+node scripts/smoke-test-phase4.mjs
+```
 
-### 3. Test Live Feed Telemetry
-1. Open the dashboard at `http://localhost:5173`.
-2. In the left panel under **Feed Telemetry Source**, switch to **"Browser Extension"**.
-3. Note the green connection badge: `● Extension Connected (v0.1.0)`.
-4. Open a new tab to [TikTok](https://www.tiktok.com), [YouTube Shorts](https://www.youtube.com/shorts), or [Reddit](https://www.reddit.com).
-5. Scroll through a few videos or posts; watch the `getdiff` dashboard capture the live dwell-times, author handles, and ad disclosures, and see the local AI update your shadow profile in real time!
+### 3. Test Live in Browser
+1. Start the dev server: `npm.cmd run dev` (or preview `npm.cmd run preview`).
+2. Open `http://localhost:5173`.
+3. Click the green **`0 bytes sent · 100% local (Inspect)`** badge in the header:
+   - View the live network interceptor log.
+   - Click **"Test Airgap Probe"** to see live interception in action.
+   - Click **"Copy SHA-256"** or **"Export Audit Proof (.json)"** to verify local cryptographic audit receipts.
+4. Load the unpacked extension from `dist-extension/` in `chrome://extensions` to audit live feeds from TikTok, YouTube Shorts, or Reddit with real-time speed and hover tracking!

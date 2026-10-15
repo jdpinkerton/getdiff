@@ -37,15 +37,23 @@ function Logo() {
   );
 }
 
-/** Phase 4 will make this an interactive network inspector. */
-function ZeroTrustBadge() {
+import { ZeroTrustInspectorModal } from './components/ZeroTrustInspectorModal';
+
+function ZeroTrustBadge({ onClick }: { onClick: () => void }) {
   return (
-    <div
-      className="inline-flex items-center gap-1.5 rounded-full bg-green-500/10 px-3 py-1 font-mono text-[11px] text-green-300 ring-1 ring-green-500/30"
-      title="All parsing, storage and inference run in this tab. Interactive network inspector arrives in Phase 4."
+    <button
+      type="button"
+      onClick={onClick}
+      className="group inline-flex items-center gap-1.5 rounded-full bg-green-500/10 px-3 py-1 font-mono text-[11px] text-green-300 ring-1 ring-green-500/30 transition hover:bg-green-500/20 hover:ring-green-500/50 hover:text-green-200"
+      title="Click to open the Zero-Trust Network Inspector and verify 0 bytes of user data leave this browser tab."
     >
-      <Lock className="size-3" /> 0 bytes sent · 100% local
-    </div>
+      <span className="size-1.5 rounded-full bg-green-400 animate-pulse" />
+      <Lock className="size-3 text-green-400" />
+      <span>0 bytes sent · 100% local</span>
+      <span className="rounded bg-green-500/20 px-1 py-0.2 text-[9px] uppercase tracking-wider text-green-300 group-hover:bg-green-500/30">
+        Inspect
+      </span>
+    </button>
   );
 }
 
@@ -84,7 +92,19 @@ function LiveView({ sim }: { sim: ReturnType<typeof useSimulation> }) {
 
 export function App() {
   const [tab, setTab] = useState<Tab>('live');
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   const sim = useSimulation();
+  const sid = sim.sessionId ?? '';
+
+  const eventCount = useLiveQuery(
+    () => db.events.where('sessionId').equals(sid).count(),
+    [sid],
+    0,
+  );
+  const profile = useLiveQuery(
+    () => db.profiles.where('sessionId').equals(sid).reverse().sortBy('ts').then((a) => a[0]),
+    [sid],
+  );
 
   useEffect(() => {
     void engineController.probe();
@@ -112,7 +132,7 @@ export function App() {
             </button>
           ))}
         </nav>
-        <ZeroTrustBadge />
+        <ZeroTrustBadge onClick={() => setInspectorOpen(true)} />
       </header>
 
       <main className="flex min-h-0 flex-1 flex-col">
@@ -125,7 +145,7 @@ export function App() {
         )}
         {tab === 'diff' && (
           <IdentityDiffView
-            sessionId={sim.sessionId ?? ''}
+            sessionId={sid}
             onGoToHistory={() => setTab('history')}
           />
         )}
@@ -135,6 +155,14 @@ export function App() {
         <span>100% Client-Side Sousveillance · No accounts, no upload, no telemetry</span>
         <span className="font-mono">IndexedDB · JSZip Web Worker · WebLLM · Gemini Nano</span>
       </footer>
+
+      <ZeroTrustInspectorModal
+        isOpen={inspectorOpen}
+        onClose={() => setInspectorOpen(false)}
+        sessionId={sid}
+        sessionEventCount={eventCount ?? 0}
+        profile={profile}
+      />
     </div>
   );
 }
