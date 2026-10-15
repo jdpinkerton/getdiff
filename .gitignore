@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist-extension/
+*.local
+.vite/
+*.tsbuildinfo
+.DS_Store
+# Never commit real personal data exports
+exports/
+*.real.zip
