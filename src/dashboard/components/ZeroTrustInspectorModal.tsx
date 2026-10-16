@@ -70,7 +70,16 @@ export function ZeroTrustInspectorModal({
 
   const cspActive = csp?.metaPolicy != null;
   const leakFree = stats.externalRequestsCompleted === 0;
-  const probeBlocks = probeBaseline === null ? null : stats.blockedAttempts - probeBaseline;
+  // Count distinct probe channels (fetch / beacon / image) blocked since the probe ran.
+  const probeBlocks =
+    probeBaseline === null
+      ? null
+      : new Set(
+          logs
+            .filter((l) => l.category === 'blocked' && l.timestamp >= probeBaseline)
+            .map((l) => l.url.match(/getdiff-airgap-probe.*[?&]via=(\w+)/)?.[1])
+            .filter(Boolean),
+        ).size;
 
   const filteredLogs = logs.filter((log) => {
     if (filter === 'all') return true;
@@ -81,7 +90,7 @@ export function ZeroTrustInspectorModal({
 
   const handleRunProbe = () => {
     setProbing(true);
-    setProbeBaseline(stats.blockedAttempts);
+    setProbeBaseline(Date.now());
     networkMonitor.runAirgapProbe();
     setTimeout(() => setProbing(false), 800);
   };

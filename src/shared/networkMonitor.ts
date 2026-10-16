@@ -234,7 +234,16 @@ class NetworkMonitor {
   }
 
   private listenForCspViolations(): void {
+    // When several policies apply (e.g. the extension's manifest CSP plus the
+    // page's <meta> CSP), the browser reports one violation per policy for the
+    // same blocked request. Log each blocked request once.
+    const recent = new Map<string, number>();
     document.addEventListener('securitypolicyviolation', (e: SecurityPolicyViolationEvent) => {
+      const key = `${e.effectiveDirective}|${e.blockedURI}`;
+      const now = Date.now();
+      const last = recent.get(key);
+      recent.set(key, now);
+      if (last !== undefined && now - last < 1000) return;
       this.record({
         id: newId('csp'),
         timestamp: Date.now(),

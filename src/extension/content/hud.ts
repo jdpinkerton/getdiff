@@ -290,7 +290,7 @@ export class InPageHud {
         </div>
 
         <div class="gd-footer">
-          <span class="gd-zero-trust">🔒 Network-locked · 0B sent</span>
+          <span class="gd-zero-trust" title="The HUD and feed observer make no network requests; telemetry only goes to the extension's own background worker.">🔒 Local only · no network calls</span>
           <button class="gd-link-btn" id="gd-clear">Reset (${count})</button>
         </div>
       </div>
