@@ -96,7 +96,7 @@
   - **MV3 service-worker wake could wipe the buffer** — storage restore was async while the waking message was handled immediately, overwriting history with one event. All handlers now await a `ready` promise.
   - HUD drawer keeps its scroll position across live re-renders; pill no longer crushes the author name.
   - Side Panel UI: compact single-row header (no wrapping), short tab labels, footer hidden; the simulation persona's "ground truth" box is hidden in Extension mode (real feeds have no ground truth).
-- [x] **Real end-to-end test (`scripts/e2e-extension.mjs`, `npm run test:e2e`):** loads `dist-extension/` into headless Chromium via Playwright, serves a synthetic YouTube feed through request interception (no network, no accounts), and asserts 18 behaviours: Side Panel registration, HUD mount/count, background buffering, history sync on panel open, live relay, no duplicates on re-open, drawer render, Reset propagation (buffer, badge, panel session), cross-tab HUD sync, buffer survival across a forced service-worker teardown, full-tab render, zero page errors. Pre-fix build: 9/18. Current build: 18/18 (3 consecutive runs).
+- [x] **Real end-to-end test (`scripts/e2e-extension.mjs`, `npm run test:e2e`):** loads `dist-extension/` into headless Chromium via Playwright, serves a synthetic YouTube feed through request interception (no network, no accounts), and asserted 18 behaviours (now 28 — see Post-Phase Hardening below): Side Panel registration, HUD mount/count, background buffering, history sync on panel open, live relay, no duplicates on re-open, drawer render, Reset propagation (buffer, badge, panel session), cross-tab HUD sync, buffer survival across a forced service-worker teardown, full-tab render, zero page errors. Pre-fix build: 9/18. Current build: 18/18 (3 consecutive runs).
   - **Not covered by automation:** the actual browser Side Panel chrome (headless has none — the panel page is tested as a narrow tab), `sidePanel.open()` from the HUD button (requires a real user gesture), and live TikTok/YouTube/Reddit DOM selectors (verify manually; platforms change markup often).
 
 ---
@@ -121,6 +121,21 @@
 
 ---
 
+### Post-Phase Hardening: Live-Site Audit, Shorts Tracking & Demo Polish ✅ (2026-10-16, Claude)
+- [x] **Live-site selector audit** (youtube.com + tiktok.com inspected in a real browser; reddit.com was not reachable from the audit browser, so Reddit follows the shreddit components as used by maintained userscripts — **verify manually**):
+  - **YouTube Shorts was not being captured at all**: the player recycles one `ytd-reel-video-renderer`, so `IntersectionObserver` never saw anything leave. New `ActiveItemTracker` (`observer.ts`) tracks Shorts and `/watch` by URL; metadata is accepted only once the recycled renderer agrees with `document.title`, so captions/channels are never attributed to the wrong short.
+  - YouTube home/channel grids moved to `yt-lockup-view-model` (no `#video-title`) — titles were being lost; channel names were duplicated by a hidden tooltip; standalone search ads (`ytd-ad-slot-renderer`, `ytd-search-pyv-renderer`) and Shorts shelves (`ytm-shorts-lockup-view-model`) were never observed. All fixed; ads record headline — description and advertiser domain.
+  - TikTok: author handle from the profile href (the visible text is the display name); like/save from `aria-pressed`; "Sponsored" label text.
+  - Reddit: `shreddit-ad-post`, `post-title` / `author` attributes, vote state read from the post's shadow root.
+  - Observer: one shared `TelemetryEmitter`/HUD per tab, `ts` = time the item appeared, dwell paused while the tab is hidden, rAF-batched rescans.
+  - Checked: YouTube enforces Trusted Types, but extension content scripts (isolated world) are exempt, so the HUD's `innerHTML` rendering is fine. The YouTube e2e fixtures send the same CSP header as a regression guard.
+- [x] **Extension preview in the web demo** (`HudPreviewModal.tsx`): Live Mode → **"Preview extension HUD"** mounts the *real* `InPageHud` (now configurable: container, storage sync, button actions) over a mock feed driven by the simulation, so recruiters see the extension without installing it. Responsive down to phone width.
+- [x] **Tests:** `scripts/e2e-fixtures.mjs` holds synthetic pages for YouTube (home lockups, search with ad + Shorts shelf, recycled Shorts player), TikTok and Reddit modelled on the audited markup. `npm run test:e2e` now runs **28 checks** (pipeline + every extractor); 28/28 pass across repeated runs.
+- [x] **Docs:** README gains screenshots (`docs/screenshots/`, regenerate with `node scripts/capture-screenshots.mjs` after `npm run build`), an extension section, a testing section, and drops a claim the code didn't support ("Not Interested" detection).
+- **Still manual:** HUD `◧ Side Panel` button in a real Chrome (needs a user gesture); a scroll through live Reddit; re-audit selectors whenever a platform redesigns (update `src/extension/content/*` and the matching fixture together).
+
+---
+
 ## How to Run & Test All Phases
 
 ### 1. Build Both Web App & Extension
@@ -134,7 +149,8 @@ Compiles web app to `dist/` (including `dist/_headers`) and standalone extension
 node scripts/smoke-test-phase3.mjs
 node scripts/smoke-test-phase4.mjs
 npx.cmd playwright install chromium   # once
-npm.cmd run test:e2e                  # real-browser extension test (needs build:all first)
+npm.cmd run test:e2e                  # real-browser extension test, 28 checks (needs build:all first)
+node scripts/capture-screenshots.mjs  # optional: refresh README screenshots (needs npm run build)
 ```
 
 ### 3. Test Live in Browser

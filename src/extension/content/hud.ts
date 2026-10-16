@@ -13,7 +13,17 @@ const MAX_EVENTS = 150; // mirrors MAX_BUFFER in background.ts
  * deduced shadow profile tags and real-time feed telemetry, with one-click
  * buttons to dock Chrome's native Side Panel or open the full dashboard tab.
  */
+export interface HudOptions {
+  /** Mount inside this element (absolutely positioned) instead of fixed over the page. */
+  container?: HTMLElement;
+  /** Follow the extension's chrome.storage buffer (default true; off for the web demo). */
+  syncStorage?: boolean;
+  /** Override the extension-messaging button actions (used by the web demo). */
+  actions?: { openSidePanel?: () => void; openDashboard?: () => void; reset?: () => void };
+}
+
 export class InPageHud {
+  private host: HTMLElement | null = null;
   private shadow: ShadowRoot | null = null;
   private events: FeedEvent[] = [];
   private profile: ProfileDraft | null = null;
@@ -23,19 +33,28 @@ export class InPageHud {
   private flashTimer: ReturnType<typeof setTimeout> | null = null;
   private renderedView = '';
 
+  constructor(private readonly opts: HudOptions = {}) {}
+
   public mount(): void {
     if (typeof document === 'undefined') return;
-    if (document.getElementById('getdiff-hud-host')) return;
+    const { container } = this.opts;
+    if (!container && document.getElementById('getdiff-hud-host')) return;
 
     const mountHost = () => {
-      if (document.getElementById('getdiff-hud-host')) return;
+      if (!container && document.getElementById('getdiff-hud-host')) return;
       const host = document.createElement('div');
-      host.id = 'getdiff-hud-host';
-      host.style.cssText = 'all: initial; position: fixed; z-index: 2147483646; bottom: 18px; right: 18px; pointer-events: none;';
-      document.documentElement.appendChild(host);
-
+      if (container) {
+        host.className = 'getdiff-hud-host';
+        host.style.cssText = 'all: initial; position: absolute; z-index: 20; bottom: 14px; right: 14px; max-width: calc(100% - 28px); pointer-events: none;';
+        container.appendChild(host);
+      } else {
+        host.id = 'getdiff-hud-host';
+        host.style.cssText = 'all: initial; position: fixed; z-index: 2147483646; bottom: 18px; right: 18px; max-width: calc(100vw - 36px); pointer-events: none;';
+        document.documentElement.appendChild(host);
+      }
+      this.host = host;
       this.shadow = host.attachShadow({ mode: 'open' });
-      this.hydrateFromStorage();
+      if (this.opts.syncStorage !== false) this.hydrateFromStorage();
       this.render();
     };
 
@@ -44,6 +63,24 @@ export class InPageHud {
     } else {
       window.addEventListener('DOMContentLoaded', mountHost, { once: true });
     }
+  }
+
+  public unmount(): void {
+    if (this.flashTimer) clearTimeout(this.flashTimer);
+    this.host?.remove();
+    this.host = null;
+    this.shadow = null;
+  }
+
+  /** Replace the event list without flashing (initial hydrate from a dashboard). */
+  public loadEvents(events: FeedEvent[]): void {
+    this.events = events.slice(-MAX_EVENTS);
+    this.recomputeProfile();
+  }
+
+  public setExpanded(expanded: boolean): void {
+    this.expanded = expanded;
+    this.render();
   }
 
   public onFeedEvent(event: FeedEvent): void {
@@ -104,6 +141,10 @@ export class InPageHud {
   }
 
   private openSidePanel(): void {
+    if (this.opts.actions?.openSidePanel) {
+      this.opts.actions.openSidePanel();
+      return;
+    }
     try {
       chrome.runtime.sendMessage({ type: 'GETDIFF_OPEN_SIDEPANEL' }).catch(() => {});
       // Collapse in-page drawer so it doesn't overlap the native Side Panel
@@ -115,6 +156,10 @@ export class InPageHud {
   }
 
   private openFullDashboard(): void {
+    if (this.opts.actions?.openDashboard) {
+      this.opts.actions.openDashboard();
+      return;
+    }
     try {
       chrome.runtime.sendMessage({ type: 'GETDIFF_OPEN_DASHBOARD' }).catch(() => {});
     } catch {
@@ -127,6 +172,10 @@ export class InPageHud {
     this.profile = null;
     this.lastFlashEvent = null;
     this.render();
+    if (this.opts.actions?.reset) {
+      this.opts.actions.reset();
+      return;
+    }
     try {
       // Background clears its buffer + badge, removes the storage key (which
       // clears every other tab's HUD) and tells open dashboards / Side Panels.
@@ -380,6 +429,7 @@ const HUD_STYLES = `
   * { box-sizing: border-box; font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   .gd-pill-wrap {
     pointer-events: auto;
+    max-width: 100%;
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -482,6 +532,7 @@ const HUD_STYLES = `
   .gd-card {
     pointer-events: auto;
     width: 370px;
+    max-width: 100%;
     max-height: 510px;
     display: flex;
     flex-direction: column;

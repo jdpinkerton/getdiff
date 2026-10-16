@@ -43,6 +43,6 @@ One TypeScript + Vite codebase outputs both the standalone hosted Web App and th
 ## 5. Conventions
 - TypeScript `strict` mode. No `any` unless commented with justification.
 - Package manager: `npm`. (On Windows PowerShell with restricted execution policy, invoke `npm.cmd`.)
-- Commands: `npm run dev` (web app), `npm run build` (web app → `dist/`), `npm run build:all` (web app + extension), `npm run typecheck`, `npm run test:e2e` (Playwright end-to-end test of the built extension; run `npx playwright install chromium` once).
+- Commands: `npm run dev` (web app), `npm run build` (web app → `dist/`), `npm run build:all` (web app + extension), `npm run typecheck`, `npm run test:e2e` (Playwright end-to-end test of the built extension; run `npx playwright install chromium` once). When a platform changes its markup, update the extractor in `src/extension/content/` and its fixture in `scripts/e2e-fixtures.mjs` together.
 - Keep feature code inside its folder; cross-folder types go in `src/shared/`.
 - Never commit real personal data exports. Sample data must be synthetic.

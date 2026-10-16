@@ -1,6 +1,7 @@
 import {
   Activity,
   Globe,
+  PanelBottomOpen,
   Pause,
   Play,
   RotateCcw,
@@ -17,7 +18,9 @@ export function SimulationControls({
   extensionInstalled,
   extensionVersion,
   extensionEventCount,
+  onPreviewHud,
 }: {
+  onPreviewHud?: () => void;
   sim: Sim;
   extensionInstalled: boolean;
   extensionVersion: string | null;
@@ -124,6 +127,17 @@ export function SimulationControls({
                 </button>
               ))}
             </div>
+
+            {onPreviewHud && (
+              <button
+                type="button"
+                onClick={onPreviewHud}
+                className="flex w-full items-center justify-center gap-1.5 rounded-md bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-200 ring-1 ring-sky-500/30 transition hover:bg-sky-500/20"
+                title="See the in-page HUD the browser extension injects on TikTok, YouTube and Reddit"
+              >
+                <PanelBottomOpen className="size-3.5" /> Preview extension HUD
+              </button>
+            )}
           </>
         ) : (
           /* Extension Mode Controls */

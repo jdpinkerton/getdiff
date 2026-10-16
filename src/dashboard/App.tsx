@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Activity, ExternalLink, GitCompareArrows, History, Lock } from 'lucide-react';
 import { db } from '@/shared/db';
@@ -12,6 +12,7 @@ import { ShadowProfilePanel } from './components/ShadowProfilePanel';
 import { HistoryView } from './components/HistoryView';
 import { IdentityDiffView } from './components/IdentityDiffView';
 import { ZeroTrustInspectorModal } from './components/ZeroTrustInspectorModal';
+import { HudPreviewModal } from './components/HudPreviewModal';
 
 type Tab = 'live' | 'history' | 'diff';
 type LiveSubPane = 'profile' | 'stream' | 'controls';
@@ -59,7 +60,7 @@ function ZeroTrustBadge({ onClick, compact = false }: { onClick: () => void; com
   );
 }
 
-function LiveView({ sim }: { sim: ReturnType<typeof useSimulation> }) {
+function LiveView({ sim, onPreviewHud }: { sim: ReturnType<typeof useSimulation>; onPreviewHud?: () => void }) {
   const { busy } = useProfilerStatus();
   // A Reset from any HUD / other dashboard starts a fresh live session here too.
   const extBridge = useExtensionBridge(sim.sessionId, sim.sourceMode === 'extension', () => {
@@ -123,6 +124,7 @@ function LiveView({ sim }: { sim: ReturnType<typeof useSimulation> }) {
             extensionInstalled={extBridge.installed}
             extensionVersion={extBridge.version}
             extensionEventCount={extBridge.eventCount}
+            onPreviewHud={onPreviewHud}
           />
           <EngineSelector />
         </div>
@@ -144,6 +146,8 @@ function LiveView({ sim }: { sim: ReturnType<typeof useSimulation> }) {
 export function App() {
   const [tab, setTab] = useState<Tab>('live');
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [hudPreviewOpen, setHudPreviewOpen] = useState(false);
+  const closeHudPreview = useCallback(() => setHudPreviewOpen(false), []);
   const sim = useSimulation();
   const sid = sim.sessionId ?? '';
   const sidePanel = isSidePanelPage();
@@ -212,7 +216,7 @@ export function App() {
       <main className="flex min-h-0 flex-1 flex-col">
         {/* LiveView stays mounted so the simulation keeps running across tabs. */}
         <div className={tab === 'live' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-          <LiveView sim={sim} />
+          <LiveView sim={sim} onPreviewHud={sidePanel ? undefined : () => setHudPreviewOpen(true)} />
         </div>
         {tab === 'history' && (
           <HistoryView onGoToDiff={() => setTab('diff')} />
@@ -229,6 +233,13 @@ export function App() {
         <span>100% Client-Side Sousveillance · No accounts, no upload, no telemetry</span>
         <span className="hidden font-mono sm:inline">IndexedDB · JSZip Web Worker · WebLLM · Gemini Nano</span>
       </footer>
+
+      <HudPreviewModal
+        isOpen={hudPreviewOpen}
+        onClose={closeHudPreview}
+        sessionId={sid}
+        onReset={() => void sim.reset()}
+      />
 
       <ZeroTrustInspectorModal
         isOpen={inspectorOpen}

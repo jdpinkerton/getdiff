@@ -8,6 +8,12 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6)](#tech-stack)
 [![Chrome MV3 Extension](https://img.shields.io/badge/Extension-Manifest_V3-orange)](#manifest-v3-extension)
 
+![getdiff dashboard: simulated feed telemetry streaming into a local shadow profile](docs/screenshots/dashboard.png)
+
+| In-page HUD on the feed | Native Chrome Side Panel |
+| --- | --- |
+| ![The floating getdiff HUD expanded over a feed, showing inferred targeting signals](docs/screenshots/hud-preview.png) | ![The getdiff dashboard docked in Chrome's Side Panel](docs/screenshots/side-panel.png) |
+
 ---
 
 ## Why `getdiff` Exists
@@ -38,6 +44,7 @@ Normally, this profiling happens inside an opaque algorithmic black box. **`getd
 Anyone visiting the web URL can experience `getdiff` without installing an extension or uploading personal archives:
 
 - **Simulated Live Stream Mode:** In Live Mode, choose **"Simulated Demo"**, pick a synthetic persona (*Persona A: Burned-out Denver Tech Worker* or *Persona B: Gen-Z Manga & Fitness Enthusiast*) and press **Play** to stream realistic feed events and watch the local AI deduce a shadow profile in real time.
+- **Extension Preview:** In Live Mode, click **"Preview extension HUD"** to see the real in-page HUD (the same module the extension injects on TikTok, YouTube and Reddit) attached to a mock feed and driven by the simulated persona — no install required.
 - **One-Click Sample GDPR Archive:** In History Mode, click **"Load Demo TikTok Export"** to instantly test the Web Worker parser and unlock the full side-by-side **Identity Diff** view. To test drag-and-drop, click **"Download sample-tiktok-export.zip"** — the synthetic archive is generated in your browser, then drop it back onto the page.
 
 ---
@@ -61,13 +68,26 @@ Users can seamlessly toggle between three 100% on-device inference engines:
 
 ---
 
+## Manifest V3 Extension
+
+You never have to leave the feed to see what it is inferring:
+
+- **In-page HUD:** a floating `-+ getdiff` pill (isolated in Shadow DOM, so site CSS can't touch it) flashes each item as it is scored — dwell, playback speed, author and the top inferred tag. Click it for a drawer with the live shadow profile and telemetry stream. Every open feed tab shows the same live state.
+- **Native Side Panel:** the toolbar icon (or **◧ Side Panel** on the HUD) docks the full dashboard beside the feed. It ships inside the extension, so it works with no local server; opening it mid-session replays everything captured so far.
+- **One Reset everywhere:** resetting from the HUD, Side Panel or dashboard clears the background buffer, the toolbar badge, every HUD and every open dashboard together.
+
+**How items are observed.** Scroll feeds (YouTube home/search, TikTok For You, Reddit) are watched with an `IntersectionObserver`: an item counts once it is ≥35% on screen for ≥0.4 s. YouTube's Shorts and watch pages recycle a single player element, so those are tracked by URL instead, and metadata is only trusted once the recycled renderer agrees with the page title.
+
+---
+
 ## Advanced Telemetry Features
 
 `getdiff` accounts for nuanced user behaviors across video and text feeds:
 - **Playback Rate Normalization:** Automatically multiplies dwell time by playback speed (`1.5×`, `2.0×`) so sped-up video watching correctly reflects higher content consumption velocity.
 - **Mouse Hover Dwell:** Measures cursor residence time over Reddit cards and text content.
 - **Text Selection Highlighting:** Detects intentional text selection and quoting gestures as high-intent engagement.
-- **Dislike & Downvote Penalties:** Treats downvotes, dislikes, and &ldquo;Not Interested&rdquo; signals as active suppression penalties (`-1.8×` weight) rather than passive indifference.
+- **Dislike & Downvote Penalties:** Treats YouTube dislikes and Reddit downvotes as active suppression penalties (`-1.8×` weight) rather than passive indifference. Likes, saves and upvotes are read from each platform's pressed-button state.
+- **Visibility-Aware Dwell:** Time while the tab is hidden doesn't count; switching away ends the current item's dwell.
 
 ---
 
@@ -109,8 +129,22 @@ npm run build:all
 2. Toggle on **Developer mode** (top right corner).
 3. Click **Load unpacked** (top left).
 4. Select the `dist-extension` directory inside the repository.
-5. In the `getdiff` dashboard, switch Feed Telemetry Source to **"Browser Extension"** (confirm green `● Extension Connected` badge).
-6. Open [TikTok](https://www.tiktok.com), [YouTube Shorts](https://www.youtube.com/shorts), or [Reddit](https://www.reddit.com) in another tab and browse normally!
+5. Open [TikTok](https://www.tiktok.com), [YouTube](https://www.youtube.com) (including Shorts), or [Reddit](https://www.reddit.com) and browse normally. The `-+ getdiff` pill appears in the bottom-right corner.
+6. Click the extension's toolbar icon to dock the full dashboard in Chrome's Side Panel. (Optional: the `localhost:5173` dashboard also receives the feed when its Feed Telemetry Source is set to **"Browser Extension"**.)
+
+## Testing
+
+```powershell
+npm.cmd run typecheck
+npm.cmd run build:all
+node scripts/smoke-test-phase3.mjs; node scripts/smoke-test-phase4.mjs   # bundle + CSP checks
+npx.cmd playwright install chromium                                      # once
+npm.cmd run test:e2e                                                     # 28 end-to-end checks
+```
+
+`npm run test:e2e` loads the built extension into headless Chromium and serves synthetic TikTok, YouTube (home, search, Shorts) and Reddit pages via request interception — no network, no accounts. The fixture markup mirrors each site's real structure as audited in October 2026, so it checks the actual scrapers as well as the HUD → background → Side Panel pipeline (history replay, de-duplication, Reset propagation, cross-tab sync, service-worker restarts).
+
+What it can't cover: the browser's own Side Panel chrome (headless has none, so the panel page is tested as a narrow tab), `sidePanel.open()` from the HUD button (needs a real click), and future markup changes on the live sites. When a platform redesigns, update the selectors in `src/extension/content/` and the matching fixture in `scripts/e2e-fixtures.mjs`.
 
 ---
 
@@ -124,6 +158,9 @@ getdiff/
 ├── vite.config.ts            # Web build + Zero-Trust Content-Security-Policy (meta tag, headers, dist/_headers)
 ├── scripts/
 │   ├── build-extension.mjs   # Independent standalone IIFE bundler for Manifest V3 content scripts
+│   ├── e2e-extension.mjs     # Playwright end-to-end test of the built extension (npm run test:e2e)
+│   ├── e2e-fixtures.mjs      # Synthetic TikTok / YouTube / Reddit pages mirroring real markup
+│   ├── capture-screenshots.mjs # Regenerates docs/screenshots/ from a production build
 │   ├── smoke-test-phase3.mjs # Phase 3 automated manifest & bundle validator
 │   └── smoke-test-phase4.mjs # Phase 4 CSP / receipt / dependency validator
 └── src/
@@ -131,7 +168,7 @@ getdiff/
     ├── ai/                   # Engine controller, Chrome Gemini Nano, WebLLM, and heuristic engines
     ├── simulation/           # Synthetic personas & deterministic random drift emitters
     ├── parser/               # Web Worker JSZip parsers + in-browser synthetic sample archive generator
-    ├── extension/            # Manifest V3 service worker and DOM observers for TikTok/YouTube/Reddit
+    ├── extension/            # MV3 service worker, in-page HUD, feed observers for TikTok/YouTube/Reddit
     └── dashboard/            # React UI (Live Stream, History Heatmap, Identity Diff, Zero-Trust Inspector)
 ```
 
