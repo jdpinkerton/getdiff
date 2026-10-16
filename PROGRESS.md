@@ -134,6 +134,23 @@
 - [x] **Docs:** README gains screenshots (`docs/screenshots/`, regenerate with `node scripts/capture-screenshots.mjs` after `npm run build`), an extension section, a testing section, and drops a claim the code didn't support ("Not Interested" detection).
 - **Still manual:** HUD `◧ Side Panel` button in a real Chrome (needs a user gesture); a scroll through live Reddit; re-audit selectors whenever a platform redesigns (update `src/extension/content/*` and the matching fixture together).
 
+### Accuracy Pass, Unit Tests, Web-App E2E & CI ✅ (2026-10-16, Claude)
+- [x] **Claims vs. reality:**
+  - HUD footer said "🔒 Network-locked · 0B sent" while sitting on TikTok/YouTube (not network-locked, nothing measured). Now "🔒 Local only · no network calls", which is true by construction: content scripts never fetch.
+  - Airgap Probe reported **"5/3 blocked"** inside the extension (manifest CSP and `<meta>` CSP each report the same block). Violations are now de-duplicated, and the probe counts distinct channels.
+  - README no longer says a local LLM always runs. It notes the deterministic fallback and the JSON-export requirement for TikTok and Takeout.
+- [x] **Bugs found by the new tests, fixed:**
+  - **Google Takeout import labelled every watched *channel* as an "advertiser".** Advertisers now come only from entries marked "From Google Ads". Takeout has no inferred interests, and the UI now says so.
+  - **TikTok parser only understood one export layout.** It now walks the document and matches sections by name: old and new section names, list or `|`-string interests, and Off-TikTok Activity sources as advertisers. It also ignores placeholder values such as "None".
+  - **Identity Diff "Jaccard" was wrong.** A matched pair was counted twice, so a perfect 1:1 match showed 50%. Fuzzy matching used raw substrings ("Tea" matched "Team Sports", "tech" matched "Biotech"). It now uses whole-word and stemmed matching, and the logic was extracted to `src/dashboard/lib/identityDiff.ts`.
+  - **Identity Diff defaulted to the newest archive even when it had no interests**, e.g. a Google import. It now prefers the newest archive that has some.
+  - **Dropping a second file mid-import raced the first.** Imports are now one at a time.
+  - **A Takeout `.zip` exported as HTML gave a generic error.** It now tells you to re-export as JSON.
+- [x] **Tests:**
+  - `npm test`: 36 Vitest unit tests in `src/__tests__/`. The new parser tests fail on the previous parsers, as intended.
+  - `npm run test:e2e:web`: 11 checks of History Mode, the parser worker (demo, downloaded `.zip`, Takeout JSON), Identity Diff and Zero-Trust Inspector against the production build with its CSP header. It also asserts that no request completes outside localhost.
+- [x] **CI:** `ci/github-actions-ci.yml` (copy to `.github/workflows/ci.yml` to enable; workflow files can't be written remotely) runs typecheck, unit tests, `build:all`, the smoke tests and both e2e suites. It uploads extension screenshots as an artifact. The same sequence passes in a fresh clone. It has not run on GitHub yet, because nothing has been pushed.
+
 ---
 
 ## How to Run & Test All Phases
@@ -149,7 +166,9 @@ Compiles web app to `dist/` (including `dist/_headers`) and standalone extension
 node scripts/smoke-test-phase3.mjs
 node scripts/smoke-test-phase4.mjs
 npx.cmd playwright install chromium   # once
+npm.cmd test                          # 36 unit tests
 npm.cmd run test:e2e                  # real-browser extension test, 28 checks (needs build:all first)
+npm.cmd run test:e2e:web              # web-app test, 11 checks (needs build first)
 node scripts/capture-screenshots.mjs  # optional: refresh README screenshots (needs npm run build)
 ```
 

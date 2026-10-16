@@ -1,0 +1,59 @@
+# GitHub Actions workflow. To enable it, copy this file to .github/workflows/ci.yml
+# (it is kept here because workflow files are protected from remote edits).
+
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build web app + extension
+        run: npm run build:all
+
+      - name: Bundle & CSP smoke tests
+        run: |
+          node scripts/smoke-test.mjs
+          node scripts/smoke-test-phase2.mjs
+          node scripts/smoke-test-phase3.mjs
+          node scripts/smoke-test-phase4.mjs
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: End-to-end — extension (synthetic TikTok / YouTube / Reddit feeds)
+        run: npm run test:e2e -- dist-extension e2e-screenshots
+
+      - name: End-to-end — web app (History Mode, Identity Diff, Zero-Trust Inspector)
+        run: npm run test:e2e:web
+
+      - name: Upload extension screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-screenshots
+          path: e2e-screenshots/
+          if-no-files-found: ignore

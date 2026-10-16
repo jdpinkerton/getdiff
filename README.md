@@ -22,8 +22,8 @@ Recommendation algorithms on TikTok, YouTube Shorts, and Reddit don't just enter
 
 Normally, this profiling happens inside an opaque algorithmic black box. **`getdiff`** flips the one-way mirror around using client-side **sousveillance** (watching the watchers):
 
-1. **History Mode (`base` commit — What They Admit):** Drag and drop your official GDPR/CCPA data export (`.zip` / `.json`). `getdiff` unzips and parses the archive entirely in an isolated in-browser Web Worker using `JSZip`, extracting hardcoded `inferred_interests`, advertiser lists, and rendering a 7×24 activity heatmap.
-2. **Live Mode (`HEAD` — What They're Testing Now):** Observe your live feeds via our Manifest V3 Browser Extension (or run the instant synthetic demo stream). Captions, hashtags, sponsored ad labels, playback speeds, mouse hover dwell, and engagement signals are processed by an **on-device Local LLM** to deduce the real-time targeting profile.
+1. **History Mode (`base` commit — What They Admit):** Drag and drop your official GDPR/CCPA data export (`.zip` / `.json`). `getdiff` unzips and parses the archive entirely in an isolated in-browser Web Worker using `JSZip`, extracting the platform's own inferred interests and advertiser lists and rendering a 7×24 activity heatmap. TikTok exports must be requested in **JSON** format; Google Takeout history must be exported as **JSON** too (Takeout defaults to HTML), and Takeout activity files contain ads you saw but not Google's inferred interests.
+2. **Live Mode (`HEAD` — What They're Testing Now):** Observe your live feeds via our Manifest V3 Browser Extension (or run the instant synthetic demo stream). Captions, hashtags, sponsored ad labels, playback speeds, mouse hover dwell, and engagement signals are processed **on-device** — by a local LLM where the browser supports one, otherwise by a deterministic scorer — to deduce the real-time targeting profile.
 3. **The Identity Diff (`git diff --me`):** Displays a git-style side-by-side or unified diff comparing your static historical archive against your live algorithmic feed:
 
 ```diff
@@ -43,7 +43,7 @@ Normally, this profiling happens inside an opaque algorithmic black box. **`getd
 
 Anyone visiting the web URL can experience `getdiff` without installing an extension or uploading personal archives:
 
-- **Simulated Live Stream Mode:** In Live Mode, choose **"Simulated Demo"**, pick a synthetic persona (*Persona A: Burned-out Denver Tech Worker* or *Persona B: Gen-Z Manga & Fitness Enthusiast*) and press **Play** to stream realistic feed events and watch the local AI deduce a shadow profile in real time.
+- **Simulated Live Stream Mode:** In Live Mode, choose **"Simulated Demo"**, pick a synthetic persona (*Persona A: Burned-out Denver Tech Worker* or *Persona B: Gen-Z Manga & Fitness Enthusiast*) and watch the on-device engine deduce a shadow profile in real time (the demo starts streaming on load).
 - **Extension Preview:** In Live Mode, click **"Preview extension HUD"** to see the real in-page HUD (the same module the extension injects on TikTok, YouTube and Reddit) attached to a mock feed and driven by the simulated persona — no install required.
 - **One-Click Sample GDPR Archive:** In History Mode, click **"Load Demo TikTok Export"** to instantly test the Web Worker parser and unlock the full side-by-side **Identity Diff** view. To test drag-and-drop, click **"Download sample-tiktok-export.zip"** — the synthetic archive is generated in your browser, then drop it back onto the page.
 
@@ -136,13 +136,17 @@ npm run build:all
 
 ```powershell
 npm.cmd run typecheck
+npm.cmd test                          # 36 unit tests (parsers, scoring engine, LLM-output repair, Identity Diff, simulation)
 npm.cmd run build:all
-node scripts/smoke-test-phase3.mjs; node scripts/smoke-test-phase4.mjs   # bundle + CSP checks
-npx.cmd playwright install chromium                                      # once
-npm.cmd run test:e2e                                                     # 28 end-to-end checks
+npx.cmd playwright install chromium   # once
+npm.cmd run test:e2e                  # 28 extension checks in a real browser
+npm.cmd run test:e2e:web              # 11 web-app checks: History Mode, Identity Diff, Zero-Trust Inspector
 ```
 
-`npm run test:e2e` loads the built extension into headless Chromium and serves synthetic TikTok, YouTube (home, search, Shorts) and Reddit pages via request interception — no network, no accounts. The fixture markup mirrors each site's real structure as audited in October 2026, so it checks the actual scrapers as well as the HUD → background → Side Panel pipeline (history replay, de-duplication, Reset propagation, cross-tab sync, service-worker restarts).
+- **Unit tests** cover both TikTok export layouts (the older `Activity → Video Browsing History` and the newer `Your Activity → Watch History` with a `|`-separated `AdInterestCategories` string), Google Takeout ad detection, the deterministic scorer's invariants (dislikes suppress, no NaN confidences, determinism) and the Identity Diff's matching and alignment maths.
+- **`test:e2e`** loads the built extension into headless Chromium and serves synthetic TikTok, YouTube (home, search, Shorts) and Reddit pages via request interception — no network, no accounts. The fixture markup mirrors each site's real structure as audited in October 2026, so it checks the actual scrapers as well as the HUD → background → Side Panel pipeline (history replay, de-duplication, Reset propagation, cross-tab sync, service-worker restarts).
+- **`test:e2e:web`** serves the production build with the production CSP header and drives the parser Web Worker (demo export, the downloadable `.zip`, a Google Takeout file), the Identity Diff and the Airgap Probe, and fails if any request completes outside `localhost`.
+- **CI:** `ci/github-actions-ci.yml` runs all of the above on every push and pull request. Copy it to `.github/workflows/ci.yml` to enable it.
 
 What it can't cover: the browser's own Side Panel chrome (headless has none, so the panel page is tested as a narrow tab), `sidePanel.open()` from the HUD button (needs a real click), and future markup changes on the live sites. When a platform redesigns, update the selectors in `src/extension/content/` and the matching fixture in `scripts/e2e-fixtures.mjs`.
 
@@ -156,10 +160,13 @@ getdiff/
 ├── PROGRESS.md               # Milestone tracking and live build verification guide
 ├── LICENSE                   # MIT
 ├── vite.config.ts            # Web build + Zero-Trust Content-Security-Policy (meta tag, headers, dist/_headers)
+├── vitest.config.ts          # Unit tests (src/__tests__/)
+├── ci/github-actions-ci.yml  # CI workflow (copy to .github/workflows/ to enable): typecheck, unit, build, smoke, both e2e suites
 ├── scripts/
 │   ├── build-extension.mjs   # Independent standalone IIFE bundler for Manifest V3 content scripts
 │   ├── e2e-extension.mjs     # Playwright end-to-end test of the built extension (npm run test:e2e)
 │   ├── e2e-fixtures.mjs      # Synthetic TikTok / YouTube / Reddit pages mirroring real markup
+│   ├── e2e-webapp.mjs        # Playwright end-to-end test of the web app (npm run test:e2e:web)
 │   ├── capture-screenshots.mjs # Regenerates docs/screenshots/ from a production build
 │   ├── smoke-test-phase3.mjs # Phase 3 automated manifest & bundle validator
 │   └── smoke-test-phase4.mjs # Phase 4 CSP / receipt / dependency validator
