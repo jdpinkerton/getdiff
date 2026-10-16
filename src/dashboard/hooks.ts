@@ -4,7 +4,12 @@ import { engineController } from '@/ai/engine';
 import { Profiler } from '@/ai/profiler';
 import { PERSONAS, SimulationEmitter, getPersona } from '@/simulation';
 import type { FeedEvent } from '@/shared/types';
-import type { ExtensionFeedMessage, ExtensionPongMessage } from '@/extension/types';
+import type {
+  ExtensionFeedMessage,
+  ExtensionHistorySyncMessage,
+  ExtensionMessage,
+  ExtensionPongMessage,
+} from '@/extension/types';
 import { networkMonitor } from '@/shared/networkMonitor';
 
 export const profiler = new Profiler(engineController);
@@ -16,12 +21,19 @@ export type LiveSourceMode = 'simulation' | 'extension';
 
 const newSessionId = (prefix = 'sim') => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
+export const isExtensionPage = () =>
+  typeof window !== 'undefined' && window.location.protocol === 'chrome-extension:';
+
+export const isSidePanelPage = () =>
+  typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('mode') === 'sidepanel';
+
 /**
  * Owns the Live Stream state: toggles between Simulated Demo and
  * Real Manifest V3 Extension feed telemetry.
  */
 export function useSimulation() {
-  const [sourceMode, setSourceMode] = useState<LiveSourceMode>('simulation');
+  const defaultMode: LiveSourceMode = isExtensionPage() ? 'extension' : 'simulation';
+  const [sourceMode, setSourceMode] = useState<LiveSourceMode>(defaultMode);
   const [personaId, setPersonaId] = useState(PERSONAS[0].id);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
@@ -46,10 +58,11 @@ export function useSimulation() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const mode = await getSetting<LiveSourceMode>('sim.sourceMode', 'simulation');
+      const savedMode = await getSetting<LiveSourceMode | null>('sim.sourceMode', null);
+      const mode: LiveSourceMode = isSidePanelPage() ? 'extension' : (savedMode ?? defaultMode);
       const pid = await getSetting('sim.personaId', PERSONAS[0].id);
       let sid = await getSetting<string | null>('sim.sessionId', null);
-      if (!sid) {
+      if (!sid || (mode === 'extension' && sid.startsWith('sim-'))) {
         sid = newSessionId(mode === 'extension' ? 'ext' : 'sim');
         await setSetting('sim.sessionId', sid);
       }
@@ -68,7 +81,7 @@ export function useSimulation() {
       cancelled = true;
       emitter.current?.stop();
     };
-  }, [build]);
+  }, [build, defaultMode]);
 
   const setSource = useCallback(
     async (mode: LiveSourceMode) => {
@@ -145,53 +158,119 @@ export function useSimulation() {
 }
 
 /**
- * Listens for messages from the Chrome Extension bridge script.
- * Automatically ingests incoming FeedEvents into IndexedDB and triggers profiling.
+ * Listens for messages from the Chrome Extension (either directly via
+ * chrome.runtime.connect when running inside the Side Panel / extension tab,
+ * or via window.postMessage from bridge.ts when running on localhost).
  */
 export function useExtensionBridge(activeSessionId: string | null, enabled: boolean) {
-  const [installed, setInstalled] = useState(false);
-  const [version, setVersion] = useState<string | null>(null);
+  const [installed, setInstalled] = useState(() => isExtensionPage());
+  const [version, setVersion] = useState<string | null>(() => {
+    try {
+      return typeof chrome !== 'undefined' && chrome.runtime?.getManifest
+        ? chrome.runtime.getManifest().version
+        : null;
+    } catch {
+      return null;
+    }
+  });
   const [eventCount, setEventCount] = useState(0);
+  const seenKeys = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    const handleMessage = async (event: MessageEvent) => {
-      if (event.source !== window) return;
-      const data = event.data as ExtensionFeedMessage | ExtensionPongMessage;
+    const ingestEvent = async (raw: FeedEvent) => {
+      const key = `${raw.platform}:${raw.ts}:${raw.caption.slice(0, 40)}`;
+      if (seenKeys.current.has(key)) return false;
+      seenKeys.current.add(key);
 
+      const targetSid = enabled && activeSessionId ? activeSessionId : 'ext-live';
+      const feedEvent: FeedEvent = {
+        ...raw,
+        sessionId: targetSid,
+        source: 'extension',
+      };
+      await db.events.add(feedEvent);
+      return targetSid;
+    };
+
+    const handleExtensionPayload = async (
+      data: ExtensionFeedMessage | ExtensionHistorySyncMessage | ExtensionPongMessage,
+    ) => {
       if (data?.type === 'GETDIFF_PONG') {
         setInstalled(true);
         setVersion(data.version);
-      }
-
-      if (data?.type === 'GETDIFF_FEED_TELEMETRY' && data.event) {
-        setEventCount((c) => c + 1);
-        console.log(`[getdiff] Dashboard received ${data.event.platform} telemetry:`, data.event.caption, {
-          enabled,
-          activeSessionId,
-        });
-
-        const targetSid = (enabled && activeSessionId) ? activeSessionId : 'ext-live';
-        const feedEvent: FeedEvent = {
-          ...data.event,
-          sessionId: targetSid,
-          source: 'extension',
-        };
-
-        await db.events.add(feedEvent);
-        profiler.notify(targetSid);
+      } else if (data?.type === 'GETDIFF_FEED_TELEMETRY' && data.event) {
+        const targetSid = await ingestEvent(data.event);
+        if (targetSid) {
+          setEventCount((c) => c + 1);
+          profiler.notify(targetSid);
+        }
+      } else if (data?.type === 'GETDIFF_HISTORY_SYNC' && Array.isArray(data.events)) {
+        let lastSid: string | false = false;
+        let added = 0;
+        for (const ev of data.events) {
+          const sid = await ingestEvent(ev);
+          if (sid) {
+            lastSid = sid;
+            added++;
+          }
+        }
+        if (added > 0 && lastSid) {
+          setEventCount((c) => c + added);
+          profiler.notify(lastSid);
+        }
       }
     };
 
-    window.addEventListener('message', handleMessage);
+    // 1. Direct chrome.runtime Port when running inside extension Side Panel or extension tab
+    let directPort: chrome.runtime.Port | null = null;
+    if (typeof chrome !== 'undefined' && chrome.runtime?.connect) {
+      try {
+        setInstalled(true);
+        if (chrome.runtime.getManifest) {
+          setVersion(chrome.runtime.getManifest().version);
+        }
+        directPort = chrome.runtime.connect({ name: 'getdiff-dashboard' });
+        directPort.onMessage.addListener((msg: ExtensionMessage) => {
+          if (
+            msg.type === 'GETDIFF_FEED_TELEMETRY' ||
+            msg.type === 'GETDIFF_HISTORY_SYNC' ||
+            msg.type === 'GETDIFF_PONG'
+          ) {
+            void handleExtensionPayload(msg);
+          }
+        });
+      } catch (err) {
+        console.warn('[getdiff] Direct runtime port failed, falling back to postMessage', err);
+      }
+    }
 
-    // Ping for extension presence
+    // 2. window.postMessage listener (for localhost dashboard via bridge.ts)
+    const handleWindowMessage = (event: MessageEvent) => {
+      if (event.source !== window) return;
+      const data = event.data as ExtensionFeedMessage | ExtensionHistorySyncMessage | ExtensionPongMessage;
+      if (
+        data?.type === 'GETDIFF_PONG' ||
+        data?.type === 'GETDIFF_FEED_TELEMETRY' ||
+        data?.type === 'GETDIFF_HISTORY_SYNC'
+      ) {
+        void handleExtensionPayload(data);
+      }
+    };
+
+    window.addEventListener('message', handleWindowMessage);
+
     const ping = () => window.postMessage({ type: 'GETDIFF_PING' }, '*');
     ping();
     const interval = setInterval(ping, 3000);
 
     return () => {
-      window.removeEventListener('message', handleMessage);
+      window.removeEventListener('message', handleWindowMessage);
       clearInterval(interval);
+      try {
+        directPort?.disconnect();
+      } catch {
+        // Ignore
+      }
     };
   }, [activeSessionId, enabled]);
 

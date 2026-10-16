@@ -1,5 +1,6 @@
 import type { FeedEvent } from '@/shared/types';
 import type { ExtensionFeedMessage } from '../types';
+import { InPageHud } from './hud';
 
 export interface TelemetryContext {
   dwellMs: number;
@@ -19,6 +20,7 @@ export class DOMFeedObserver {
   private activeEntries = new Map<HTMLElement, number>();
   private hoverEntries = new WeakMap<HTMLElement, { start?: number; total: number }>();
   private observedElements = new WeakSet<HTMLElement>();
+  private hud = new InPageHud();
 
   constructor(private extractor: FeedItemExtractor) {
     this.intersectionObserver = new IntersectionObserver(
@@ -30,6 +32,7 @@ export class DOMFeedObserver {
   }
 
   start() {
+    this.hud.mount();
     this.scan();
     this.mutationObserver.observe(document.body, { childList: true, subtree: true });
     console.log(`[getdiff] Feed observer active for: ${this.extractor.selector}`);
@@ -136,6 +139,8 @@ export class DOMFeedObserver {
         event.caption,
         `(dwell ${(ctx.dwellMs / 1000).toFixed(1)}s${extraInfo ? `, ${extraInfo}` : ''})`,
       );
+
+      this.hud.onFeedEvent(event);
 
       const msg: ExtensionFeedMessage = {
         type: 'GETDIFF_FEED_TELEMETRY',

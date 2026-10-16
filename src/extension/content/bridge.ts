@@ -19,6 +19,9 @@ function connectPort() {
       if (message.type === 'GETDIFF_FEED_TELEMETRY') {
         console.log(`[getdiff] Bridge forwarding ${message.event.platform} event to page:`, message.event.caption);
         window.postMessage(message, '*');
+      } else if (message.type === 'GETDIFF_HISTORY_SYNC') {
+        console.log(`[getdiff] Bridge forwarding ${message.events.length} buffered events to page`);
+        window.postMessage(message, '*');
       }
     });
 

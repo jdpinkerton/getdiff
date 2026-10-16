@@ -37,8 +37,8 @@ Normally, this profiling happens inside an opaque algorithmic black box. **`getd
 
 Anyone visiting the web URL can experience `getdiff` without installing an extension or uploading personal archives:
 
-- **Simulated Live Stream Mode:** Toggle **"Launch Live Simulation"** to stream realistic DOM events from synthetic personas (*Persona A: Burned-out Denver Tech Worker* or *Persona B: Gen-Z Manga & Fitness Enthusiast*) and watch the local AI deduce a shadow profile in real time.
-- **One-Click Sample GDPR Archive:** In History Mode, click **"Load Demo TikTok Export"** to instantly test the Web Worker parser and unlock the full side-by-side **Identity Diff** view.
+- **Simulated Live Stream Mode:** In Live Mode, choose **"Simulated Demo"**, pick a synthetic persona (*Persona A: Burned-out Denver Tech Worker* or *Persona B: Gen-Z Manga & Fitness Enthusiast*) and press **Play** to stream realistic feed events and watch the local AI deduce a shadow profile in real time.
+- **One-Click Sample GDPR Archive:** In History Mode, click **"Load Demo TikTok Export"** to instantly test the Web Worker parser and unlock the full side-by-side **Identity Diff** view. To test drag-and-drop, click **"Download sample-tiktok-export.zip"** — the synthetic archive is generated in your browser, then drop it back onto the page.
 
 ---
 
@@ -47,9 +47,11 @@ Anyone visiting the web URL can experience `getdiff` without installing an exten
 Auditing surveillance shouldn't require trusting another cloud server. `getdiff` operates under strict **Zero-Trust / Local-First** invariants:
 
 - **Zero Backend Servers:** No cloud database, no tracking pixels, no telemetry, and zero third-party analytics.
-- **Continuous Network Interceptor:** Click the **`0 bytes sent · 100% local (Inspect)`** badge in the header to open the **Zero-Trust Network Inspector**. It continuously intercepts `window.fetch` and `XMLHttpRequest` at runtime, proving that **0 bytes of personal user data ever leave your device**.
-- **Cryptographic Audit Proofs:** Export verifiable JSON receipts signed with SHA-256 integrity hashes of your local IndexedDB state for auditability.
-- **Local-First Storage:** All feed events, parsed archives, and shadow profiles reside solely inside browser `IndexedDB` (via `Dexie.js`).
+- **Browser-Enforced Network Lock:** A Content-Security-Policy tells the browser to block every connection, image, script, frame and form submission to any site except this one and the public model-file hosts WebLLM downloads from (Hugging Face, GitHub raw). It is sent as a `<meta>` tag and as an HTTP header; only the header reaches the background Web Workers, so production hosts must send it too (a `_headers` file is generated into `dist/`).
+- **Zero-Trust Network Inspector:** Click the **`Network-locked · 100% local`** badge in the header. It shows whether the policy is active (page and workers), logs main-thread `fetch`/`XMLHttpRequest` calls and every request the browser blocks, and has an **Airgap Probe** that tries to reach an outside site three ways (fetch, beacon, image) so you can watch all three get blocked.
+  - *Known blind spot:* requests made inside Web Workers (including WebLLM model downloads) aren't shown in the log, though the policy still applies to them.
+- **Audit Receipt:** Export a JSON receipt with a SHA-256 fingerprint of your current shadow profile and the inspector's findings. It is **unsigned**: anyone can recompute the fingerprint to confirm the data hasn't changed, but it doesn't prove who produced it.
+- **Local-First Storage:** All feed events, parsed archives, and shadow profiles stay in this browser's `IndexedDB` (via `Dexie.js`). It is **not encrypted**, like any site data; "Reset Session" or clearing site data deletes it.
 
 ### Dual-Engine Local AI
 Users can seamlessly toggle between three 100% on-device inference engines:
@@ -72,7 +74,7 @@ Users can seamlessly toggle between three 100% on-device inference engines:
 ## Tech Stack
 
 - **Frontend & UI:** React 19, TypeScript (strict mode), Tailwind CSS v4, Lucide Icons, Vite 8
-- **Local AI:** Chrome Gemini Nano (`window.ai`), `@mlc-ai/web-llm` (WebGPU compute shaders)
+- **Local AI:** Chrome Built-in AI Prompt API (`LanguageModel`, Gemini Nano), `@mlc-ai/web-llm` (WebGPU compute shaders)
 - **Client Storage & Parsing:** `IndexedDB` (`Dexie.js` v4), Web Workers, `JSZip`
 - **Browser Extension:** Manifest V3 Background Service Worker + DOM Observation Content Scripts
 
@@ -118,19 +120,19 @@ npm run build:all
 getdiff/
 ├── AGENTS.md / CLAUDE.md     # Universal context and Zero-Trust rules for AI coding agents
 ├── PROGRESS.md               # Milestone tracking and live build verification guide
+├── LICENSE                   # MIT
+├── vite.config.ts            # Web build + Zero-Trust Content-Security-Policy (meta tag, headers, dist/_headers)
 ├── scripts/
 │   ├── build-extension.mjs   # Independent standalone IIFE bundler for Manifest V3 content scripts
 │   ├── smoke-test-phase3.mjs # Phase 3 automated manifest & bundle validator
-│   └── smoke-test-phase4.mjs # Phase 4 zero-trust invariant & cryptographic validator
-├── src/
-│   ├── shared/               # Database schema (Dexie), shared contracts, and NetworkMonitor
-│   ├── ai/                   # Engine controller, Chrome Gemini Nano, WebLLM, and heuristic engines
-│   ├── simulation/           # Synthetic personas & deterministic random drift emitters
-│   ├── parser/               # Web Worker JSZip parsers for TikTok and Google Takeout exports
-│   ├── extension/            # Manifest V3 service worker and DOM observers for TikTok/YouTube/Reddit
-│   └── dashboard/            # React UI (Live Stream, History Heatmap, Identity Diff, Zero-Trust Inspector)
-└── public/
-    └── sample-tiktok-export.zip # Downloadable synthetic GDPR archive for recruiter testing
+│   └── smoke-test-phase4.mjs # Phase 4 CSP / receipt / dependency validator
+└── src/
+    ├── shared/               # Database schema (Dexie), shared contracts, and NetworkMonitor
+    ├── ai/                   # Engine controller, Chrome Gemini Nano, WebLLM, and heuristic engines
+    ├── simulation/           # Synthetic personas & deterministic random drift emitters
+    ├── parser/               # Web Worker JSZip parsers + in-browser synthetic sample archive generator
+    ├── extension/            # Manifest V3 service worker and DOM observers for TikTok/YouTube/Reddit
+    └── dashboard/            # React UI (Live Stream, History Heatmap, Identity Diff, Zero-Trust Inspector)
 ```
 
 ---

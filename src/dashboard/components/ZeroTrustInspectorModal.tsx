@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   ShieldCheck,
+  ShieldAlert,
   Lock,
   Download,
   Copy,
@@ -11,9 +12,11 @@ import {
   Radio,
   FileCheck,
   Sparkles,
-  RefreshCw,
+  Zap,
+  Ban,
+  Eye,
 } from 'lucide-react';
-import { networkMonitor } from '@/shared/networkMonitor';
+import { networkMonitor, fingerprintProfile, type CspStatus, type NetworkCategory } from '@/shared/networkMonitor';
 import { useNetworkAudit } from '../hooks';
 import type { ShadowProfile } from '@/shared/types';
 
@@ -25,6 +28,24 @@ interface ZeroTrustInspectorModalProps {
   profile?: ShadowProfile;
 }
 
+type Filter = 'all' | 'blocked' | 'local_asset' | 'other';
+
+const CATEGORY_LABEL: Record<NetworkCategory, string> = {
+  local_asset: 'Local Asset',
+  model_weights: 'Model File',
+  telemetry_probe: 'Probe',
+  blocked: 'Blocked',
+  external: 'External',
+};
+
+const CATEGORY_STYLE: Record<NetworkCategory, string> = {
+  local_asset: 'bg-zinc-800 text-zinc-400',
+  model_weights: 'bg-purple-500/10 text-purple-300 ring-1 ring-purple-500/20',
+  telemetry_probe: 'bg-cyan-500/10 text-cyan-300 ring-1 ring-cyan-500/20',
+  blocked: 'bg-amber-500/10 text-amber-300 ring-1 ring-amber-500/20',
+  external: 'bg-red-500/10 text-red-300 ring-1 ring-red-500/30',
+};
+
 export function ZeroTrustInspectorModal({
   isOpen,
   onClose,
@@ -33,46 +54,43 @@ export function ZeroTrustInspectorModal({
   profile,
 }: ZeroTrustInspectorModalProps) {
   const { logs, stats } = useNetworkAudit();
-  const [filter, setFilter] = useState<'all' | 'model_weights' | 'local_asset' | 'telemetry_probe'>('all');
+  const [filter, setFilter] = useState<Filter>('all');
   const [copiedHash, setCopiedHash] = useState(false);
   const [probing, setProbing] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [showTechDetails, setShowTechDetails] = useState(false);
+  const [csp, setCsp] = useState<CspStatus | null>(null);
+  const [probeBaseline, setProbeBaseline] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (isOpen) void networkMonitor.getCspStatus().then(setCsp);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
+  const cspActive = csp?.metaPolicy != null;
+  const leakFree = stats.externalRequestsCompleted === 0;
+  const probeBlocks = probeBaseline === null ? null : stats.blockedAttempts - probeBaseline;
+
   const filteredLogs = logs.filter((log) => {
     if (filter === 'all') return true;
-    return log.category === filter;
+    if (filter === 'blocked') return log.category === 'blocked';
+    if (filter === 'local_asset') return log.category === 'local_asset';
+    return log.category !== 'blocked' && log.category !== 'local_asset';
   });
 
-  const handleRunProbe = async () => {
+  const handleRunProbe = () => {
     setProbing(true);
-    try {
-      // Send a synthetic test fetch to demonstrate real-time interception
-      await fetch(`https://getdiff-airgap-probe.local/audit-test?t=${Date.now()}`, {
-        method: 'GET',
-        headers: { 'X-GetDiff-Probe': '1' },
-      }).catch(() => {
-        // Expected to fail network resolution since it's a dummy synthetic domain,
-        // but it will be intercepted and logged by our monitor!
-      });
-    } finally {
-      setTimeout(() => setProbing(false), 400);
-    }
+    setProbeBaseline(stats.blockedAttempts);
+    networkMonitor.runAirgapProbe();
+    setTimeout(() => setProbing(false), 800);
   };
 
-  const handleExportProof = async () => {
+  const handleExportReceipt = async () => {
     setDownloading(true);
     try {
-      const profileJson = profile ? JSON.stringify(profile, null, 2) : '';
-      const proof = await networkMonitor.generateCryptographicProof(
-        sessionId,
-        sessionEventCount,
-        profileJson,
-      );
-
-      const blob = new Blob([JSON.stringify(proof, null, 2)], { type: 'application/json' });
+      const receipt = await networkMonitor.buildAuditReceipt(sessionId, sessionEventCount, profile);
+      const blob = new Blob([JSON.stringify(receipt, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -86,22 +104,15 @@ export function ZeroTrustInspectorModal({
     }
   };
 
-  const handleCopySha256 = async () => {
-    const profileJson = profile ? JSON.stringify(profile) : 'EMPTY_PROFILE';
-    const encoder = new TextEncoder();
-    const data = encoder.encode(profileJson);
-    const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    const sha = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
-
-    await navigator.clipboard.writeText(sha);
+  const handleCopyFingerprint = async () => {
+    await navigator.clipboard.writeText(await fingerprintProfile(profile));
     setCopiedHash(true);
     setTimeout(() => setCopiedHash(false), 2000);
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
       onClick={onClose}
     >
       <div
@@ -111,21 +122,23 @@ export function ZeroTrustInspectorModal({
         {/* Header */}
         <div className="flex items-center justify-between border-b border-zinc-800/80 px-6 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex size-10 items-center justify-center rounded-lg bg-green-500/10 text-green-400 ring-1 ring-green-500/30">
-              <ShieldCheck className="size-6" />
+            <div
+              className={`flex size-10 items-center justify-center rounded-lg ring-1 ${cspActive && leakFree ? 'bg-green-500/10 text-green-400 ring-green-500/30' : 'bg-amber-500/10 text-amber-400 ring-amber-500/30'}`}
+            >
+              {cspActive && leakFree ? <ShieldCheck className="size-6" /> : <ShieldAlert className="size-6" />}
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="font-mono text-base font-bold text-zinc-100">
-                  Zero-Trust Network Inspector
-                </h2>
-                <span className="inline-flex items-center gap-1 rounded-full bg-green-500/10 px-2 py-0.5 font-mono text-[10px] text-green-300 ring-1 ring-green-500/30">
-                  <span className="size-1.5 rounded-full bg-green-400 animate-pulse" />
-                  AIRGAP ACTIVE
+                <h2 className="font-mono text-base font-bold text-zinc-100">Zero-Trust Network Inspector</h2>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] ring-1 ${cspActive ? 'bg-green-500/10 text-green-300 ring-green-500/30' : 'bg-amber-500/10 text-amber-300 ring-amber-500/30'}`}
+                >
+                  <span className={`size-1.5 rounded-full ${cspActive ? 'bg-green-400 animate-pulse' : 'bg-amber-400'}`} />
+                  {csp === null ? 'CHECKING…' : cspActive ? 'CSP ENFORCED' : 'CSP MISSING'}
                 </span>
               </div>
               <p className="text-xs text-zinc-400">
-                Continuous runtime verification proving 0 bytes of your personal data leave this browser tab.
+                The browser blocks traffic to unapproved sites; this panel shows what was requested and what was blocked.
               </p>
             </div>
           </div>
@@ -139,219 +152,198 @@ export function ZeroTrustInspectorModal({
           </button>
         </div>
 
-        {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
-          {/* Top Metric Cards */}
+        <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
+          {/* Metric cards */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="rounded-lg border border-green-500/30 bg-green-950/20 p-4">
-              <div className="flex items-center justify-between text-xs text-green-300/80">
-                <span className="font-mono uppercase tracking-wider">Outbound User Data</span>
-                <Lock className="size-4 text-green-400" />
+            <div
+              className={`rounded-lg border p-4 ${cspActive ? 'border-green-500/30 bg-green-950/20' : 'border-amber-500/30 bg-amber-950/20'}`}
+            >
+              <div className="flex items-center justify-between text-xs text-zinc-300/80">
+                <span className="font-mono uppercase tracking-wider">1 · Enforcement</span>
+                <Ban className={`size-4 ${cspActive ? 'text-green-400' : 'text-amber-400'}`} />
               </div>
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="font-mono text-3xl font-extrabold text-green-400">
-                  {stats.outboundUserBytes} B
-                </span>
-                <span className="text-xs text-green-300/70">/ 0 bytes</span>
+              <div className={`mt-2 font-mono text-xl font-extrabold ${cspActive ? 'text-green-400' : 'text-amber-400'}`}>
+                {csp === null ? '…' : cspActive ? 'Policy active' : 'No policy'}
               </div>
-              <p className="mt-1 text-[11px] text-green-200/60">
-                Strict invariant: zero personal or inferred telemetry exfiltrated.
+              <p className="mt-1 text-[11px] text-zinc-400">
+                Page: {cspActive ? 'meta tag ✓' : 'meta tag ✗'} · Workers:{' '}
+                {csp?.headerPresent === null || csp === null
+                  ? 'unknown'
+                  : csp.headerPresent
+                    ? 'HTTP header ✓'
+                    : 'HTTP header ✗ (host must send it)'}
               </p>
             </div>
 
-            <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-4">
+            <div className={`rounded-lg border p-4 ${leakFree ? 'border-zinc-800 bg-zinc-900/60' : 'border-red-500/40 bg-red-950/30'}`}>
               <div className="flex items-center justify-between text-xs text-zinc-400">
-                <span className="font-mono uppercase tracking-wider">Intercepted Calls</span>
-                <Radio className="size-4 text-cyan-400" />
+                <span className="font-mono uppercase tracking-wider">2 · Observed</span>
+                <Eye className="size-4 text-cyan-400" />
               </div>
               <div className="mt-2 flex items-baseline gap-2">
-                <span className="font-mono text-3xl font-bold text-zinc-100">
-                  {stats.totalRequests}
+                <span className={`font-mono text-3xl font-bold ${leakFree ? 'text-zinc-100' : 'text-red-400'}`}>
+                  {stats.externalRequestsCompleted}
                 </span>
-                <span className="text-xs text-zinc-500">total requests</span>
+                <span className="text-xs text-zinc-500">completed requests to unapproved sites</span>
               </div>
               <p className="mt-1 text-[11px] text-zinc-500">
-                {stats.localAssetRequests} local assets ·{' '}
-                {stats.inboundModelBytes > 0
-                  ? `${Math.round(stats.inboundModelBytes / 1024 / 1024)}MB model shards`
-                  : '0 model bytes'}
+                {stats.totalRequests} requests seen · {stats.localAssetRequests} local ·{' '}
+                {stats.observedExternalPayloadBytes} B sent externally
               </p>
             </div>
 
             <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-4">
               <div className="flex items-center justify-between text-xs text-zinc-400">
-                <span className="font-mono uppercase tracking-wider">Local Sandbox</span>
+                <span className="font-mono uppercase tracking-wider">Local Storage</span>
                 <HardDrive className="size-4 text-purple-400" />
               </div>
               <div className="mt-2 flex items-baseline gap-2">
                 <span className="font-mono text-xl font-bold text-zinc-100">IndexedDB</span>
-                <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
-                  Dexie v4
-                </span>
+                <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">Dexie v4</span>
               </div>
               <p className="mt-1 text-[11px] text-zinc-500">
-                {sessionEventCount} events stored locally in session <code className="font-mono text-zinc-400">{sessionId ? sessionId.slice(0, 10) + '…' : 'none'}</code>
+                {sessionEventCount} events in session{' '}
+                <code className="font-mono text-zinc-400">{sessionId ? sessionId.slice(0, 10) + '…' : 'none'}</code>
               </p>
             </div>
           </div>
 
-          {/* Cryptographic Verification Action Bar */}
+          {/* Airgap probe */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-800/90 bg-zinc-900/40 p-3.5">
+            <div className="flex items-center gap-3">
+              <Zap className="size-5 text-cyan-400" />
+              <div>
+                <p className="text-xs font-semibold text-zinc-200">Airgap Probe</p>
+                <p className="text-[11px] text-zinc-400">
+                  Tries to reach <code className="font-mono">example.com</code> three ways (fetch, beacon, image). All
+                  three should be blocked.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              {probeBlocks !== null && !probing && (
+                <span className={`font-mono text-xs ${probeBlocks >= 3 ? 'text-green-400' : 'text-amber-400'}`}>
+                  {probeBlocks >= 3 ? `✓ ${probeBlocks}/3 blocked` : `⚠ ${probeBlocks}/3 blocked`}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={handleRunProbe}
+                disabled={probing}
+                className="flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-zinc-700 hover:text-white disabled:opacity-50"
+              >
+                <Radio className={`size-3.5 ${probing ? 'animate-pulse text-cyan-400' : ''}`} />
+                {probing ? 'Probing…' : 'Run Airgap Probe'}
+              </button>
+            </div>
+          </div>
+
+          {/* Audit receipt */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-800/90 bg-zinc-900/40 p-3.5">
             <div className="flex items-center gap-3">
               <FileCheck className="size-5 text-green-400" />
               <div>
-                <p className="text-xs font-semibold text-zinc-200">
-                  Cryptographic Integrity & Audit Receipt
-                </p>
+                <p className="text-xs font-semibold text-zinc-200">Audit Receipt</p>
                 <p className="text-[11px] text-zinc-400">
-                  SHA-256 fingerprint verifiable against client IndexedDB state.
+                  SHA-256 fingerprint of your current shadow profile plus this audit's findings. Unsigned: anyone can
+                  recompute it to confirm the data hasn't changed.
                 </p>
               </div>
             </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={handleCopySha256}
+                onClick={handleCopyFingerprint}
                 className="flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-zinc-700 hover:text-white"
-                title="Copy current profile state SHA-256 hash"
               >
                 {copiedHash ? <Check className="size-3.5 text-green-400" /> : <Copy className="size-3.5" />}
-                {copiedHash ? 'Hash Copied!' : 'Copy SHA-256'}
+                {copiedHash ? 'Copied!' : 'Copy Fingerprint'}
               </button>
               <button
                 type="button"
-                onClick={handleExportProof}
+                onClick={handleExportReceipt}
                 disabled={downloading}
-                className="flex items-center gap-1.5 rounded-md bg-green-600 px-3 py-1.5 text-xs font-medium text-black transition hover:bg-green-500"
-                title="Download JSON cryptographic receipt with environment and audit hashes"
+                className="flex items-center gap-1.5 rounded-md bg-green-600 px-3 py-1.5 text-xs font-medium text-black transition hover:bg-green-500 disabled:opacity-50"
               >
                 <Download className="size-3.5" />
-                Export Audit Proof (.json)
+                Export Receipt (.json)
               </button>
             </div>
           </div>
 
-          {/* Intercepted Traffic Table */}
+          {/* Log */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-zinc-300">
-                  Live Runtime Network Interceptor
-                </h3>
+                <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-zinc-300">Network Log</h3>
                 <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
-                  Patched Fetch & XHR
+                  main-thread fetch/XHR + CSP blocks
                 </span>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleRunProbe}
-                  disabled={probing}
-                  className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800/80 px-2 py-1 text-[11px] text-zinc-300 transition hover:bg-zinc-700 hover:text-white disabled:opacity-50"
-                  title="Fire a synthetic fetch probe to demonstrate real-time network interception in this log"
-                >
-                  <RefreshCw className={`size-3 ${probing ? 'animate-spin text-green-400' : ''}`} />
-                  Test Airgap Probe
-                </button>
-                <div className="flex rounded border border-zinc-800 bg-zinc-900 p-0.5 text-[10px] font-mono">
-                  {(['all', 'model_weights', 'local_asset', 'telemetry_probe'] as const).map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setFilter(cat)}
-                      className={`rounded px-2 py-0.5 transition ${filter === cat ? 'bg-zinc-800 text-white font-semibold' : 'text-zinc-500 hover:text-zinc-300'}`}
-                    >
-                      {cat === 'all'
-                        ? 'All'
-                        : cat === 'model_weights'
-                          ? 'Models'
-                          : cat === 'local_asset'
-                            ? 'Assets'
-                            : 'Probes'}
-                    </button>
-                  ))}
-                </div>
+              <div className="flex rounded border border-zinc-800 bg-zinc-900 p-0.5 font-mono text-[10px]">
+                {(['all', 'blocked', 'local_asset', 'other'] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setFilter(f)}
+                    className={`rounded px-2 py-0.5 transition ${filter === f ? 'bg-zinc-800 font-semibold text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
+                  >
+                    {f === 'all' ? 'All' : f === 'blocked' ? 'Blocked' : f === 'local_asset' ? 'Local' : 'Other'}
+                  </button>
+                ))}
               </div>
             </div>
 
-            {/* Logs List */}
             <div className="max-h-64 overflow-y-auto rounded-lg border border-zinc-800/80 bg-black/60 font-mono text-xs">
               {filteredLogs.length === 0 ? (
                 <div className="flex flex-col items-center justify-center p-8 text-center text-zinc-500">
                   <ShieldCheck className="mb-2 size-8 text-zinc-600" />
-                  <p className="font-sans text-xs text-zinc-400">
-                    No network calls matching this filter.
-                  </p>
-                  <p className="font-sans text-[11px] text-zinc-600">
-                    All telemetry, DOM observation, and AI inference execute 100% locally in-memory.
-                  </p>
+                  <p className="font-sans text-xs text-zinc-400">No entries match this filter.</p>
                 </div>
               ) : (
-                <table className="w-full text-left border-collapse">
-                  <thead className="sticky top-0 bg-zinc-900/90 text-[10px] text-zinc-500 border-b border-zinc-800 backdrop-blur-sm">
+                <table className="w-full border-collapse text-left">
+                  <thead className="sticky top-0 border-b border-zinc-800 bg-zinc-900/90 text-[10px] text-zinc-500 backdrop-blur-sm">
                     <tr>
-                      <th className="py-2 px-3 font-semibold">METHOD</th>
-                      <th className="py-2 px-3 font-semibold">TARGET URL</th>
-                      <th className="py-2 px-3 font-semibold">CATEGORY</th>
-                      <th className="py-2 px-3 font-semibold text-right">OUTBOUND</th>
-                      <th className="py-2 px-3 font-semibold text-right">STATUS</th>
+                      <th className="px-3 py-2 font-semibold">TYPE</th>
+                      <th className="px-3 py-2 font-semibold">TARGET</th>
+                      <th className="px-3 py-2 font-semibold">CATEGORY</th>
+                      <th className="px-3 py-2 text-right font-semibold">SENT</th>
+                      <th className="px-3 py-2 text-right font-semibold">STATUS</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-900 text-[11px]">
                     {filteredLogs.map((log) => (
-                      <tr key={log.id} className="hover:bg-zinc-900/40 transition">
-                        <td className="py-2 px-3 whitespace-nowrap">
+                      <tr key={log.id} className="transition hover:bg-zinc-900/40" title={log.notes}>
+                        <td className="whitespace-nowrap px-3 py-2">
                           <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                              log.method === 'GET'
-                                ? 'bg-blue-500/10 text-blue-400 ring-1 ring-blue-500/20'
-                                : 'bg-yellow-500/10 text-yellow-400 ring-1 ring-yellow-500/20'
-                            }`}
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${log.type === 'csp' ? 'bg-amber-500/10 text-amber-400 ring-1 ring-amber-500/20' : log.method === 'GET' || log.method === 'HEAD' ? 'bg-blue-500/10 text-blue-400 ring-1 ring-blue-500/20' : 'bg-yellow-500/10 text-yellow-400 ring-1 ring-yellow-500/20'}`}
                           >
-                            {log.method}
+                            {log.type === 'csp' ? log.method : `${log.type.toUpperCase()} ${log.method}`}
                           </span>
                         </td>
-                        <td className="py-2 px-3 max-w-[340px] truncate" title={log.url}>
+                        <td className="max-w-[340px] truncate px-3 py-2" title={log.url}>
                           <span className="text-zinc-300">{log.url}</span>
                         </td>
-                        <td className="py-2 px-3 whitespace-nowrap">
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] ${
-                              log.category === 'model_weights'
-                                ? 'bg-purple-500/10 text-purple-300 ring-1 ring-purple-500/20'
-                                : log.category === 'local_asset'
-                                  ? 'bg-zinc-800 text-zinc-400'
-                                  : 'bg-cyan-500/10 text-cyan-300 ring-1 ring-cyan-500/20'
-                            }`}
-                          >
-                            {log.category === 'model_weights'
-                              ? 'Model Shard'
-                              : log.category === 'local_asset'
-                                ? 'Local Asset'
-                                : 'Probe'}
+                        <td className="whitespace-nowrap px-3 py-2">
+                          <span className={`rounded px-1.5 py-0.5 text-[10px] ${CATEGORY_STYLE[log.category]}`}>
+                            {CATEGORY_LABEL[log.category]}
                           </span>
                         </td>
-                        <td className="py-2 px-3 text-right whitespace-nowrap">
-                          <span
-                            className={`font-semibold ${
-                              log.requestBytes === 0 ? 'text-green-400' : 'text-red-400'
-                            }`}
-                          >
+                        <td className="whitespace-nowrap px-3 py-2 text-right">
+                          <span className={log.violation && log.requestBytes > 0 ? 'font-semibold text-red-400' : 'text-zinc-400'}>
                             {log.requestBytes} B
                           </span>
                         </td>
-                        <td className="py-2 px-3 text-right whitespace-nowrap">
-                          <span
-                            className={`text-[10px] ${
-                              log.status && log.status >= 200 && log.status < 300
-                                ? 'text-green-400'
-                                : log.status === 0
-                                  ? 'text-zinc-500'
-                                  : 'text-amber-400'
-                            }`}
-                          >
-                            {log.status === 0 ? 'Probed' : log.status}
-                          </span>
+                        <td className="whitespace-nowrap px-3 py-2 text-right text-[10px]">
+                          {log.category === 'blocked' ? (
+                            <span className="text-amber-400">blocked</span>
+                          ) : log.status === 0 ? (
+                            <span className="text-zinc-500">not sent</span>
+                          ) : (
+                            <span className={log.status && log.status < 400 ? 'text-green-400' : 'text-amber-400'}>
+                              {log.status}
+                            </span>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -361,7 +353,7 @@ export function ZeroTrustInspectorModal({
             </div>
           </div>
 
-          {/* Architectural Sousveillance Accordion / Explainer */}
+          {/* How it works / limits */}
           <div className="rounded-lg border border-zinc-800 bg-zinc-900/30 p-4">
             <button
               type="button"
@@ -370,46 +362,32 @@ export function ZeroTrustInspectorModal({
             >
               <div className="flex items-center gap-2">
                 <Cpu className="size-4 text-green-400" />
-                <span className="text-xs font-semibold text-zinc-200">
-                  How getdiff Enforces Zero-Trust Architecture
-                </span>
+                <span className="text-xs font-semibold text-zinc-200">How this works, and what it can't see</span>
               </div>
-              <span className="text-xs text-zinc-500 hover:text-zinc-300">
-                {showTechDetails ? 'Hide Details' : 'Learn More'}
-              </span>
+              <span className="text-xs text-zinc-500 hover:text-zinc-300">{showTechDetails ? 'Hide' : 'Learn More'}</span>
             </button>
 
             {showTechDetails && (
-              <div className="mt-3 space-y-3 pt-3 border-t border-zinc-800 text-xs text-zinc-400">
-                <div className="flex items-start gap-2.5">
-                  <div className="mt-0.5 rounded bg-green-500/10 p-1 text-green-400">
-                    <Sparkles className="size-3.5" />
-                  </div>
-                  <div>
-                    <strong className="text-zinc-200 font-medium">100% Client-Side In-Browser AI:</strong>{' '}
-                    Chrome Built-in AI runs via the browser's native Gemini Nano daemon; WebLLM runs open-weight models (`Llama-3.2-1B` or `Qwen2.5-1.5B`) directly on your GPU via WebGPU compute shaders. Inferences are never sent to a cloud endpoint.
-                  </div>
-                </div>
-
-                <div className="flex items-start gap-2.5">
-                  <div className="mt-0.5 rounded bg-purple-500/10 p-1 text-purple-400">
-                    <HardDrive className="size-3.5" />
-                  </div>
-                  <div>
-                    <strong className="text-zinc-200 font-medium">Isolated Web Worker Archive Sandboxing:</strong>{' '}
-                    GDPR export archives (`.zip`) are decompressed and parsed in memory by `JSZip` inside a client-side Web Worker (`parser.worker.ts`). Raw files never touch disk or external networks.
-                  </div>
-                </div>
-
-                <div className="flex items-start gap-2.5">
-                  <div className="mt-0.5 rounded bg-blue-500/10 p-1 text-blue-400">
-                    <Lock className="size-3.5" />
-                  </div>
-                  <div>
-                    <strong className="text-zinc-200 font-medium">Encrypted Local Persistence:</strong>{' '}
-                    All browsing history, dwell-times, and deduced shadow profiles live in browser `IndexedDB` (`Dexie.js`). Clearing site cookies or clicking &ldquo;Reset Session&rdquo; completely wipes all records instantly.
-                  </div>
-                </div>
+              <div className="mt-3 space-y-3 border-t border-zinc-800 pt-3 text-xs text-zinc-400">
+                <Detail icon={<Ban className="size-3.5" />} tone="green" title="Enforcement (Content-Security-Policy)">
+                  The browser itself refuses connections, images, scripts, frames and form posts to any site except this
+                  one and the public model-file hosts (Hugging Face, GitHub raw). The policy is sent as a page meta tag
+                  and as an HTTP header; only the header covers the background workers.
+                </Detail>
+                <Detail icon={<Eye className="size-3.5" />} tone="blue" title="Observation (this log)">
+                  Main-thread <code>fetch</code>/<code>XMLHttpRequest</code> calls are logged, plus every request the
+                  browser blocks on this page. Requests made inside workers — including WebLLM model downloads — do not
+                  appear here, though the policy still applies to them.
+                </Detail>
+                <Detail icon={<Sparkles className="size-3.5" />} tone="purple" title="On-device AI">
+                  Gemini Nano runs inside Chrome; WebLLM runs open-weight models on your GPU via WebGPU. The only network
+                  use is the one-time model download, which carries no personal data.
+                </Detail>
+                <Detail icon={<Lock className="size-3.5" />} tone="zinc" title="Local storage (not encrypted)">
+                  Events, archives and profiles live in this browser's IndexedDB, unencrypted, like any site data.
+                  Anyone with access to your browser profile could read them. &ldquo;Reset Session&rdquo; or clearing
+                  site data deletes them.
+                </Detail>
               </div>
             )}
           </div>
@@ -418,8 +396,11 @@ export function ZeroTrustInspectorModal({
         {/* Footer */}
         <div className="flex items-center justify-between border-t border-zinc-800/80 bg-zinc-950 px-6 py-3 text-[11px] text-zinc-500">
           <div className="flex items-center gap-1.5 font-mono">
-            <span className="size-2 rounded-full bg-green-400" />
-            <span>Integrity Status: Verified Uncompromised</span>
+            <span className={`size-2 rounded-full ${cspActive && leakFree ? 'bg-green-400' : 'bg-amber-400'}`} />
+            <span>
+              {cspActive ? 'Policy enforced' : 'Policy not detected'} ·{' '}
+              {leakFree ? 'no requests to unapproved sites observed' : 'unapproved request observed — see log'}
+            </span>
           </div>
           <button
             type="button"
@@ -429,6 +410,34 @@ export function ZeroTrustInspectorModal({
             Done
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+const TONES = {
+  green: 'bg-green-500/10 text-green-400',
+  blue: 'bg-blue-500/10 text-blue-400',
+  purple: 'bg-purple-500/10 text-purple-400',
+  zinc: 'bg-zinc-800 text-zinc-300',
+} as const;
+
+function Detail({
+  icon,
+  tone,
+  title,
+  children,
+}: {
+  icon: ReactNode;
+  tone: keyof typeof TONES;
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex items-start gap-2.5">
+      <div className={`mt-0.5 rounded p-1 ${TONES[tone]}`}>{icon}</div>
+      <div>
+        <strong className="font-medium text-zinc-200">{title}:</strong> {children}
       </div>
     </div>
   );

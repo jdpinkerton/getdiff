@@ -74,6 +74,10 @@
 - [x] **Dedicated Extension Build Target:**
   - `vite.extension.config.ts`: Independent bundler producing loadable extension in `dist-extension/` with automated manifest copying.
   - Added `npm run build:extension` and `npm run build:all` scripts.
+- [x] **In-Page Floating HUD & Native Chrome Side Panel (`src/extension/content/hud.ts` & `manifest.json`):**
+  - Shadow DOM floating pill (`-+ getdiff`) injected directly onto TikTok, YouTube, and Reddit with live dwell/tag ticker and expandable mini-auditor (Shadow Profile + Telemetry Stream tabs).
+  - Native Chrome `sidePanel` integration (`index.html?mode=sidepanel` bundled directly inside `dist-extension/`), opening alongside the active feed via toolbar icon click or the HUD's `◧ Side Panel` button—no `localhost` tab required.
+  - Persistent event buffer (`getdiff.recentEvents`) in `background.ts` (`GETDIFF_HISTORY_SYNC`) so opening the Side Panel or Dashboard mid-session immediately syncs prior feed events.
 - [x] **Telemetry Enhancements:**
   - Added video playback rate normalization (`dwellMs * playbackRate`).
   - Added mouse hover dwell tracking for text and card feeds.
@@ -82,27 +86,27 @@
 - [x] **Verification:**
   - TypeScript check: `npx.cmd tsc -b` passes (exit 0).
   - Dual build: `npm run build:all` compiles both web app (`dist/`) and extension (`dist-extension/`) cleanly.
-  - Automated test: `node scripts/smoke-test-phase3.mjs` verifies Manifest V3 compatibility and bundled artifacts.
+  - Automated test: `node scripts/smoke-test-phase3.mjs` verifies Manifest V3 compatibility, `sidePanel` config, and bundled artifacts.
 
 ---
 
 ### Phase 4: Portfolio Polish & Zero-Trust Verification ✅
-- [x] **Runtime Network Interceptor (`src/shared/networkMonitor.ts`):**
-  - Seamlessly monkey-patches `window.fetch` and `window.XMLHttpRequest` at boot.
-  - Categorizes all outbound requests (`local_asset`, `model_weights`, `telemetry_probe`, `external`).
-  - Measures request and response payload bytes; verifies strict Zero-Trust invariant: `0 bytes of personal user telemetry exfiltrated`.
+- [x] **Browser-Enforced Network Policy (`vite.config.ts`):**
+  - Injects a strict Content-Security-Policy (`connect-src 'self'` + allowlisted open-weight model hosts) via `<meta http-equiv="Content-Security-Policy">` and dev/preview HTTP headers.
+  - Emits `dist/_headers` at build time so static production hosts enforce the policy across both the main page and background Web Workers.
+- [x] **Runtime Network Monitor (`src/shared/networkMonitor.ts`):**
+  - Wraps main-thread `window.fetch` and `XMLHttpRequest` with strict origin parsing and listens for `securitypolicyviolation` events.
+  - Explicitly documents observation scope (main-thread requests + CSP blocks; worker traffic is governed by the HTTP CSP header rather than main-thread logging).
 - [x] **Interactive Zero-Trust Network Inspector (`src/dashboard/components/ZeroTrustInspectorModal.tsx`):**
-  - Clickable header badge with pulsating radar indicator (`0 bytes sent · 100% local (Inspect)`).
-  - High-visibility metrics: Outbound User Data (`0 B`), Total Intercepted Calls, Local Sandbox (`IndexedDB`).
-  - Live filterable network request table showing method, target URL, classification, outbound payload bytes, and HTTP status.
-  - "Test Airgap Probe" button that dispatches a synthetic probe and demonstrates real-time request interception in the log.
-  - Sousveillance architecture accordion explaining client-side Web Workers, WebGPU on-device AI, and local-first persistence.
-- [x] **Cryptographic Audit Proof Generator:**
-  - One-click "Export Audit Proof (.json)" and "Copy SHA-256" buttons.
-  - Generates verifiable cryptographic receipts calculating SHA-256 integrity digests of the current IndexedDB shadow profile state alongside browser environment signatures.
+  - Clickable header badge (`Network-locked · 100% local · Inspect`).
+  - Separates **Enforcement** (CSP meta tag + worker HTTP header check) from **Observation** (completed external requests, local asset count, CSP blocks).
+  - Multi-channel **Airgap Probe** firing test requests via `fetch`, `navigator.sendBeacon`, and `Image` against `example.com` and verifying that the browser blocks all three (`3/3 blocked`).
+  - Accurate technical explainer detailing CSP enforcement, observation blind spots, on-device AI, and unencrypted browser `IndexedDB` storage.
+- [x] **Unsigned Audit Receipt (`fingerprintProfile` & `buildAuditReceipt`):**
+  - Canonical SHA-256 profile fingerprint shared between **"Copy Fingerprint"** and **"Export Receipt (.json)"**.
 - [x] **Portfolio Documentation & Verification:**
-  - Automated validator: `node scripts/smoke-test-phase4.mjs` verifying production builds, cryptographic digest engines, and zero telemetry dependencies.
-  - Comprehensive production `README.md` initialized.
+  - Automated validator: `node scripts/smoke-test-phase4.mjs` verifying CSP injection, `dist/_headers`, canonical SHA-256 digest generation, and zero telemetry dependencies.
+  - Added `LICENSE` (MIT) and updated `README.md`.
 
 ---
 
@@ -112,7 +116,7 @@
 ```powershell
 npm.cmd run build:all
 ```
-Compiles web app to `dist/` and standalone extension to `dist-extension/`.
+Compiles web app to `dist/` (including `dist/_headers`) and standalone extension to `dist-extension/`.
 
 ### 2. Run Automated Verification Suites
 ```powershell
@@ -123,8 +127,9 @@ node scripts/smoke-test-phase4.mjs
 ### 3. Test Live in Browser
 1. Start the dev server: `npm.cmd run dev` (or preview `npm.cmd run preview`).
 2. Open `http://localhost:5173`.
-3. Click the green **`0 bytes sent · 100% local (Inspect)`** badge in the header:
-   - View the live network interceptor log.
-   - Click **"Test Airgap Probe"** to see live interception in action.
-   - Click **"Copy SHA-256"** or **"Export Audit Proof (.json)"** to verify local cryptographic audit receipts.
-4. Load the unpacked extension from `dist-extension/` in `chrome://extensions` to audit live feeds from TikTok, YouTube Shorts, or Reddit with real-time speed and hover tracking!
+3. Click the green **`Network-locked · 100% local · Inspect`** badge in the header:
+   - Check that **1 · Enforcement** shows `Policy active (Page: meta tag ✓ · Workers: HTTP header ✓)`.
+   - Click **"Run Airgap Probe"** and confirm it reports `✓ 3/3 blocked` with three `blocked` CSP entries in the Network Log.
+   - Click **"Copy Fingerprint"** or **"Export Receipt (.json)"** and confirm the SHA-256 fingerprint matches across both.
+4. Load or reload the unpacked extension from `dist-extension/` in `chrome://extensions` to audit live feeds from TikTok, YouTube Shorts, or Reddit with real-time playback speed, hover, highlight, and dislike tracking!
+

@@ -5,7 +5,8 @@
   "description": "100% client-side sousveillance: audits what TikTok, YouTube, and Reddit algorithms infer about you in real time.",
   "permissions": [
     "storage",
-    "tabs"
+    "tabs",
+    "sidePanel"
   ],
   "host_permissions": [
     "*://*.tiktok.com/*",
@@ -17,6 +18,12 @@
   "background": {
     "service_worker": "background.js",
     "type": "module"
+  },
+  "side_panel": {
+    "default_path": "index.html?mode=sidepanel"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co https://raw.githubusercontent.com"
   },
   "content_scripts": [
     {
@@ -41,6 +48,6 @@
     }
   ],
   "action": {
-    "default_title": "getdiff Algorithmic Auditor"
+    "default_title": "Open getdiff Auditor Side Panel"
   }
 }

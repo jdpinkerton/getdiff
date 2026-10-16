@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Activity, GitCompareArrows, History, Lock } from 'lucide-react';
+import { Activity, ExternalLink, GitCompareArrows, History, Lock } from 'lucide-react';
 import { db } from '@/shared/db';
 import { engineController } from '@/ai/engine';
-import { useExtensionBridge, useProfilerStatus, useSimulation } from './hooks';
+import { isSidePanelPage, useExtensionBridge, useProfilerStatus, useSimulation } from './hooks';
 import { FeedStream } from './components/FeedStream';
 import { EngineSelector } from './components/EngineSelector';
 import { SimulationControls } from './components/SimulationControls';
@@ -11,8 +11,10 @@ import { ShadowProfilePanel } from './components/ShadowProfilePanel';
 
 import { HistoryView } from './components/HistoryView';
 import { IdentityDiffView } from './components/IdentityDiffView';
+import { ZeroTrustInspectorModal } from './components/ZeroTrustInspectorModal';
 
 type Tab = 'live' | 'history' | 'diff';
+type LiveSubPane = 'profile' | 'stream' | 'controls';
 
 const TABS: { id: Tab; label: string; sub: string; icon: typeof Activity }[] = [
   { id: 'live', label: 'Live Mode', sub: "What they're testing on you now", icon: Activity },
@@ -37,19 +39,17 @@ function Logo() {
   );
 }
 
-import { ZeroTrustInspectorModal } from './components/ZeroTrustInspectorModal';
-
 function ZeroTrustBadge({ onClick }: { onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={onClick}
       className="group inline-flex items-center gap-1.5 rounded-full bg-green-500/10 px-3 py-1 font-mono text-[11px] text-green-300 ring-1 ring-green-500/30 transition hover:bg-green-500/20 hover:ring-green-500/50 hover:text-green-200"
-      title="Click to open the Zero-Trust Network Inspector and verify 0 bytes of user data leave this browser tab."
+      title="Open the Zero-Trust Network Inspector: see the enforced network policy, run an airgap probe, and review the request log."
     >
       <span className="size-1.5 rounded-full bg-green-400 animate-pulse" />
       <Lock className="size-3 text-green-400" />
-      <span>0 bytes sent · 100% local</span>
+      <span>Network-locked · 100% local</span>
       <span className="rounded bg-green-500/20 px-1 py-0.2 text-[9px] uppercase tracking-wider text-green-300 group-hover:bg-green-500/30">
         Inspect
       </span>
@@ -61,6 +61,7 @@ function LiveView({ sim }: { sim: ReturnType<typeof useSimulation> }) {
   const { busy } = useProfilerStatus();
   const extBridge = useExtensionBridge(sim.sessionId, sim.sourceMode === 'extension');
   const sid = sim.sessionId ?? '';
+  const [subPane, setSubPane] = useState<LiveSubPane>('profile');
 
   const events = useLiveQuery(
     () => db.events.where('sessionId').equals(sid).reverse().sortBy('ts').then((a) => a.slice(0, 40)),
@@ -74,18 +75,59 @@ function LiveView({ sim }: { sim: ReturnType<typeof useSimulation> }) {
   );
 
   return (
-    <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[280px_minmax(0,1fr)_minmax(0,1.3fr)]">
-      <div className="flex flex-col gap-4">
-        <SimulationControls
-          sim={sim}
-          extensionInstalled={extBridge.installed}
-          extensionVersion={extBridge.version}
-          extensionEventCount={extBridge.eventCount}
-        />
-        <EngineSelector />
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      {/* Compact sub-navigation shown in Chrome Side Panel / narrow viewports (< 1024px) */}
+      <div className="grid grid-cols-3 gap-1 rounded-lg bg-zinc-900 p-1 ring-1 ring-zinc-800 lg:hidden">
+        <button
+          type="button"
+          onClick={() => setSubPane('profile')}
+          className={`rounded-md px-2.5 py-1.5 font-mono text-xs font-medium transition ${
+            subPane === 'profile' ? 'bg-zinc-800 text-green-400' : 'text-zinc-400 hover:text-zinc-200'
+          }`}
+        >
+          Shadow Profile
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubPane('stream')}
+          className={`rounded-md px-2.5 py-1.5 font-mono text-xs font-medium transition ${
+            subPane === 'stream' ? 'bg-zinc-800 text-sky-400' : 'text-zinc-400 hover:text-zinc-200'
+          }`}
+        >
+          Feed Stream ({total})
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubPane('controls')}
+          className={`rounded-md px-2.5 py-1.5 font-mono text-xs font-medium transition ${
+            subPane === 'controls' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+          }`}
+        >
+          Source & AI
+        </button>
       </div>
-      <FeedStream events={events} total={total} running={sim.running || sim.sourceMode === 'extension'} />
-      <ShadowProfilePanel profile={profile} busy={busy} persona={sim.persona} />
+
+      <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[280px_minmax(0,1fr)_minmax(0,1.3fr)]">
+        <div
+          className={`${
+            subPane === 'controls' ? 'flex' : 'hidden'
+          } min-h-0 flex-col gap-4 overflow-y-auto lg:flex`}
+        >
+          <SimulationControls
+            sim={sim}
+            extensionInstalled={extBridge.installed}
+            extensionVersion={extBridge.version}
+            extensionEventCount={extBridge.eventCount}
+          />
+          <EngineSelector />
+        </div>
+        <div className={`${subPane === 'stream' ? 'flex' : 'hidden'} min-h-0 flex-col lg:flex`}>
+          <FeedStream events={events} total={total} running={sim.running || sim.sourceMode === 'extension'} />
+        </div>
+        <div className={`${subPane === 'profile' ? 'flex' : 'hidden'} min-h-0 flex-col lg:flex`}>
+          <ShadowProfilePanel profile={profile} busy={busy} persona={sim.persona} />
+        </div>
+      </div>
     </div>
   );
 }
@@ -95,6 +137,7 @@ export function App() {
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const sim = useSimulation();
   const sid = sim.sessionId ?? '';
+  const sidePanel = isSidePanelPage();
 
   const eventCount = useLiveQuery(
     () => db.events.where('sessionId').equals(sid).count(),
@@ -110,9 +153,13 @@ export function App() {
     void engineController.probe();
   }, []);
 
+  const handleOpenFullTab = () => {
+    window.open(window.location.pathname + '?mode=full', '_blank');
+  };
+
   return (
-    <div className="mx-auto flex h-screen max-w-[1600px] flex-col gap-4 p-4">
-      <header className="flex flex-wrap items-center justify-between gap-4">
+    <div className="mx-auto flex h-screen max-w-[1600px] flex-col gap-3 p-3 sm:gap-4 sm:p-4">
+      <header className="flex flex-wrap items-center justify-between gap-2.5">
         <Logo />
         <nav className="flex gap-1 rounded-lg bg-zinc-900 p-1 ring-1 ring-zinc-800">
           {TABS.map((t) => (
@@ -120,19 +167,31 @@ export function App() {
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-left transition ${tab === t.id ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'}`}
+              className={`flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left transition sm:px-3 ${tab === t.id ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'}`}
             >
-              <t.icon className="size-4" />
+              <t.icon className="size-4 shrink-0" />
               <span>
-                <span className="block text-sm font-medium leading-tight">
+                <span className="block text-xs font-medium leading-tight sm:text-sm">
                   {t.label}
                 </span>
-                <span className="block text-[10px] leading-tight text-zinc-500">{t.sub}</span>
+                <span className="hidden text-[10px] leading-tight text-zinc-500 xl:block">{t.sub}</span>
               </span>
             </button>
           ))}
         </nav>
-        <ZeroTrustBadge onClick={() => setInspectorOpen(true)} />
+        <div className="flex items-center gap-2">
+          {sidePanel && (
+            <button
+              type="button"
+              onClick={handleOpenFullTab}
+              className="inline-flex items-center gap-1 rounded-full bg-zinc-900 px-2.5 py-1 font-mono text-[11px] text-zinc-300 ring-1 ring-zinc-700 transition hover:bg-zinc-800 hover:text-white"
+              title="Open getdiff in a full-width 3-column browser tab"
+            >
+              <ExternalLink className="size-3" /> Full Tab
+            </button>
+          )}
+          <ZeroTrustBadge onClick={() => setInspectorOpen(true)} />
+        </div>
       </header>
 
       <main className="flex min-h-0 flex-1 flex-col">
@@ -153,7 +212,7 @@ export function App() {
 
       <footer className="flex items-center justify-between text-[11px] text-zinc-600">
         <span>100% Client-Side Sousveillance · No accounts, no upload, no telemetry</span>
-        <span className="font-mono">IndexedDB · JSZip Web Worker · WebLLM · Gemini Nano</span>
+        <span className="hidden font-mono sm:inline">IndexedDB · JSZip Web Worker · WebLLM · Gemini Nano</span>
       </footer>
 
       <ZeroTrustInspectorModal

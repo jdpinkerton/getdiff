@@ -5,6 +5,11 @@ export interface ExtensionFeedMessage {
   event: FeedEvent;
 }
 
+export interface ExtensionHistorySyncMessage {
+  type: 'GETDIFF_HISTORY_SYNC';
+  events: FeedEvent[];
+}
+
 export interface ExtensionPingMessage {
   type: 'GETDIFF_PING';
 }
@@ -15,7 +20,18 @@ export interface ExtensionPongMessage {
   connectedTabs: number;
 }
 
+export interface ExtensionOpenSidePanelMessage {
+  type: 'GETDIFF_OPEN_SIDEPANEL';
+}
+
+export interface ExtensionOpenDashboardMessage {
+  type: 'GETDIFF_OPEN_DASHBOARD';
+}
+
 export type ExtensionMessage =
   | ExtensionFeedMessage
+  | ExtensionHistorySyncMessage
   | ExtensionPingMessage
-  | ExtensionPongMessage;
+  | ExtensionPongMessage
+  | ExtensionOpenSidePanelMessage
+  | ExtensionOpenDashboardMessage;
