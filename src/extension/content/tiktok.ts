@@ -1,40 +1,48 @@
-import type { FeedEvent, Interaction } from '@/shared/types';
-import { DOMFeedObserver, type FeedItemExtractor, type TelemetryContext } from './observer';
+import type { Interaction } from '@/shared/types';
+import { DOMFeedObserver, TelemetryEmitter, cleanText, hashtagsFrom, type FeedItemExtractor } from './observer';
 
+/*
+ * TikTok markup (audited against live tiktok.com/foryou, Oct 2026):
+ *  - each video is article[data-e2e="recommend-list-item-container"] (one per
+ *    screen, data-scroll-index), so viewport observation works;
+ *  - caption: [data-e2e="video-desc"] with hashtags as a[href^="/tag/"];
+ *  - author: a[href^="/@handle"] (display name as text, handle in the href);
+ *  - like / favourite: [data-e2e="like-icon"|"favorite-icon"][aria-pressed="true"].
+ */
 const TIKTOK_EXTRACTOR: FeedItemExtractor = {
-  selector: '[data-e2e="recommend-list-item-container"], [class*="DivItemContainer"], [data-e2e="feed-item"]',
-  extract(element: HTMLElement, _ctx: TelemetryContext): Omit<FeedEvent, 'sessionId' | 'dwellMs'> | null {
-    // 1. Author
-    const authorEl = element.querySelector<HTMLElement>('[data-e2e="video-author-uniqueid"], [data-e2e="author-uniqueid"], a[href*="/@"]');
-    const author = authorEl?.textContent?.trim().replace(/^@/, '') || 'tiktok_user';
+  selector: 'article[data-e2e="recommend-list-item-container"], [data-e2e="recommend-list-item-container"], [data-e2e="feed-item"]',
+  extract(element) {
+    const authorLink = [...element.querySelectorAll<HTMLAnchorElement>('a[href*="/@"]')].find((a) =>
+      /\/@[^/?#]+/.test(a.getAttribute('href') ?? ''),
+    );
+    const handle = authorLink?.getAttribute('href')?.match(/\/@([^/?#]+)/)?.[1] ?? '';
+    const uniqueId = cleanText(
+      element.querySelector('[data-e2e="video-author-uniqueid"], [data-e2e="author-uniqueid"]')?.textContent,
+    );
+    const author = (uniqueId || handle || cleanText(authorLink?.textContent) || 'tiktok_user').replace(/^@/, '');
 
-    // 2. Caption
-    const descEl = element.querySelector<HTMLElement>('[data-e2e="video-desc"], [class*="video-desc"], [data-e2e="browse-video-desc"]');
-    const caption = descEl?.textContent?.trim() || '';
+    const descEl = element.querySelector<HTMLElement>('[data-e2e="video-desc"], [data-e2e="browse-video-desc"]');
+    const caption = (descEl?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (!caption && !authorLink) return null;
 
-    if (!caption && !authorEl) return null;
+    const tagLinks = [...element.querySelectorAll<HTMLAnchorElement>('a[href*="/tag/"]')]
+      .map((a) => cleanText(a.textContent).replace(/^#/, ''))
+      .filter(Boolean);
+    const hashtags = [...new Set([...tagLinks, ...hashtagsFrom(caption)])];
 
-    // 3. Hashtags
-    const tagElements = element.querySelectorAll<HTMLAnchorElement>('a[href*="/tag/"]');
-    const hashtags: string[] = [];
-    tagElements.forEach((t) => {
-      const tagText = t.textContent?.trim().replace(/^#/, '');
-      if (tagText) hashtags.push(tagText);
-    });
+    const text = element.innerText ?? '';
+    const sponsored = Boolean(
+      element.querySelector('[data-e2e="feed-ad"], [data-e2e*="ad-tag"], [class*="AdTag"], [class*="ad-badge"]') ||
+        /(^|\n)\s*(Sponsored|Ad|Promoted)\s*(\n|$)/.test(text) ||
+        text.includes('Paid partnership'),
+    );
 
-    // 4. Sponsored Detection
-    const adBadge = element.querySelector('[data-e2e="feed-ad"], [class*="sponsored"], [class*="ad-badge"]');
-    const hasAdText = element.innerText?.includes('Sponsored') || element.innerText?.includes('Paid partnership');
-    const sponsored = Boolean(adBadge || hasAdText);
-
-    // 5. Interaction
     let interaction: Interaction = 'none';
-    const liked = element.querySelector('[data-e2e="like-icon"][fill*="red"], [class*="liked"]');
-    const saved = element.querySelector('[data-e2e="bookmark-icon"][fill*="yellow"], [class*="saved"]');
-    const disliked = element.querySelector('[data-e2e="dislike-icon"][fill*="red"], [data-e2e="dislike-icon"][class*="active"], [class*="disliked"]');
-    if (disliked) interaction = 'dislike';
-    else if (saved) interaction = 'save';
-    else if (liked) interaction = 'like';
+    if (element.querySelector('[data-e2e="favorite-icon"][aria-pressed="true"], [data-e2e="bookmark-icon"][aria-pressed="true"]')) {
+      interaction = 'save';
+    } else if (element.querySelector('[data-e2e="like-icon"][aria-pressed="true"]')) {
+      interaction = 'like';
+    }
 
     return {
       source: 'extension',
@@ -51,5 +59,6 @@ const TIKTOK_EXTRACTOR: FeedItemExtractor = {
   },
 };
 
-const observer = new DOMFeedObserver(TIKTOK_EXTRACTOR);
-observer.start();
+const emitter = new TelemetryEmitter();
+emitter.start();
+new DOMFeedObserver(TIKTOK_EXTRACTOR, emitter).start();

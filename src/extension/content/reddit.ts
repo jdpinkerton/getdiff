@@ -1,53 +1,64 @@
-import type { FeedEvent, Interaction } from '@/shared/types';
-import { DOMFeedObserver, type FeedItemExtractor, type TelemetryContext } from './observer';
+import type { Interaction } from '@/shared/types';
+import { DOMFeedObserver, TelemetryEmitter, cleanText, hashtagsFrom, type FeedItemExtractor } from './observer';
+
+/*
+ * Reddit ("shreddit") markup. reddit.com could not be opened from the audit
+ * browser, so these selectors follow the web components as documented by
+ * actively maintained userscripts (Oct 2026): posts are <shreddit-post> with
+ * post-title / subreddit-prefixed-name / author attributes; promoted posts are
+ * <shreddit-ad-post> (or carry promoted / is-promoted attributes). Vote buttons
+ * live inside the post's open shadow root. Old-layout fallbacks are kept.
+ */
+const VOTE_PRESSED = (dir: 'up' | 'down') =>
+  `button[aria-pressed="true"][aria-label*="${dir}vote" i], button[${dir}vote][aria-pressed="true"], button[data-click-id="${dir}vote"][aria-pressed="true"]`;
 
 const REDDIT_EXTRACTOR: FeedItemExtractor = {
-  selector: 'shreddit-post, div[data-testid="post-container"], [data-testid="post-unit"]',
-  extract(element: HTMLElement, _ctx: TelemetryContext): Omit<FeedEvent, 'sessionId' | 'dwellMs'> | null {
-    // 1. Post Title
-    const titleEl = element.querySelector<HTMLElement>('a[slot="title"], h1, h3, [slot="text-body"]');
-    const title = titleEl?.textContent?.trim() || '';
+  selector: 'shreddit-post, shreddit-ad-post, div[data-testid="post-container"], [data-testid="post-unit"]',
+  extract(element) {
+    const title = cleanText(
+      element.getAttribute('post-title') ||
+        element.querySelector('[slot="title"], a[id^="post-title"], h1[id^="post-title"], h2, h3')?.textContent,
+    );
 
-    // 2. Subreddit / Author
-    const subEl = element.querySelector<HTMLElement>('a[href*="/r/"], [data-testid="subreddit-name"]');
-    const author =
+    const community =
       element.getAttribute('subreddit-prefixed-name') ||
-      subEl?.textContent?.trim() ||
-      'r/reddit';
+      cleanText(element.querySelector('[data-testid="subreddit-name"], a[href^="/r/"]')?.textContent) ||
+      '';
+    const isAdTag = element.tagName.toLowerCase() === 'shreddit-ad-post';
+    const poster = element.getAttribute('author') || '';
+    const author = community || (poster ? `u/${poster}` : isAdTag ? 'Reddit advertiser' : 'r/reddit');
 
-    if (!title && !subEl) return null;
+    if (!title && !community && !isAdTag) return null;
 
-    // 3. Hashtags / Keywords in post
-    const matches = title.match(/#[\w\d]+/g) || [];
-    const hashtags = matches.map((m) => m.slice(1));
+    const sponsored =
+      isAdTag ||
+      ['promoted', 'is-promoted'].some((a) => element.hasAttribute(a) && element.getAttribute(a) !== 'false') ||
+      Boolean(element.querySelector('[data-testid="promoted-post"], [data-testid="ad-post"]')) ||
+      /(^|\n)\s*Promoted\s*(\n|$)/.test(element.innerText ?? '');
 
-    // 4. Promoted / Ad Detection
-    const isPromoted =
-      element.getAttribute('promoted') === 'true' ||
-      Boolean(element.querySelector('[data-testid="promoted-post"], [class*="promoted"]')) ||
-      element.innerText?.includes('Promoted');
-
-    // 5. Interaction (Upvote / Downvote)
+    // Vote state lives in the shadow root on new Reddit, in light DOM on old layouts.
+    const scopes: ParentNode[] = [element, ...(element.shadowRoot ? [element.shadowRoot] : [])];
     let interaction: Interaction = 'none';
-    const upvoted = element.querySelector('button[aria-pressed="true"][aria-label*="upvote" i], button[data-click-id="upvote"][aria-pressed="true"]');
-    const downvoted = element.querySelector('button[aria-pressed="true"][aria-label*="downvote" i], button[data-click-id="downvote"][aria-pressed="true"]');
-    if (downvoted) interaction = 'dislike';
-    else if (upvoted) interaction = 'like';
+    if (scopes.some((s) => s.querySelector(VOTE_PRESSED('down')))) interaction = 'dislike';
+    else if (scopes.some((s) => s.querySelector(VOTE_PRESSED('up')))) interaction = 'like';
+
+    const advertiser = sponsored ? poster || community || 'Reddit advertiser' : undefined;
 
     return {
       source: 'extension',
       platform: 'reddit',
-      kind: isPromoted ? 'ad' : 'post',
+      kind: sponsored ? 'ad' : 'post',
       ts: Date.now(),
-      author,
+      author: sponsored && advertiser ? advertiser : author,
       caption: title || `Reddit post in ${author}`,
-      hashtags,
-      sponsored: isPromoted,
-      advertiser: isPromoted ? author : undefined,
+      hashtags: hashtagsFrom(title),
+      sponsored,
+      advertiser,
       interaction,
     };
   },
 };
 
-const observer = new DOMFeedObserver(REDDIT_EXTRACTOR);
-observer.start();
+const emitter = new TelemetryEmitter();
+emitter.start();
+new DOMFeedObserver(REDDIT_EXTRACTOR, emitter).start();
