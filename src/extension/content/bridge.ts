@@ -22,6 +22,8 @@ function connectPort() {
       } else if (message.type === 'GETDIFF_HISTORY_SYNC') {
         console.log(`[getdiff] Bridge forwarding ${message.events.length} buffered events to page`);
         window.postMessage(message, '*');
+      } else if (message.type === 'GETDIFF_RESET') {
+        window.postMessage(message, '*');
       }
     });
 
@@ -40,8 +42,7 @@ connectPort();
 
 // Also listen for one-off runtime messages as a fallback
 chrome.runtime.onMessage.addListener((message: ExtensionMessage) => {
-  if (message.type === 'GETDIFF_FEED_TELEMETRY') {
-    console.log(`[getdiff] Bridge forwarding via onMessage:`, message.event.caption);
+  if (message.type === 'GETDIFF_FEED_TELEMETRY' || message.type === 'GETDIFF_RESET') {
     window.postMessage(message, '*');
   }
 });
@@ -61,6 +62,9 @@ window.addEventListener('message', (event) => {
   if (event.source !== window) return;
   if (event.data?.type === 'GETDIFF_PING') {
     announcePresence();
+  } else if (event.data?.type === 'GETDIFF_RESET_REQUEST') {
+    // Dashboard "Clear Feed" → clear the background buffer + every in-page HUD.
+    chrome.runtime.sendMessage({ type: 'GETDIFF_RESET' }).catch(() => {});
   }
 });
 

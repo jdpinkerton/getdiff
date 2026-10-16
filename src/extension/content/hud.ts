@@ -3,6 +3,7 @@ import type { ProfileDraft } from '@/ai/engine';
 import { heuristicDraft } from '@/ai/engines/heuristic';
 
 const STORAGE_KEY = 'getdiff.recentEvents';
+const MAX_EVENTS = 150; // mirrors MAX_BUFFER in background.ts
 
 /**
  * In-Page Floating Sousveillance HUD (Shadow DOM)
@@ -20,6 +21,7 @@ export class InPageHud {
   private activeTab: 'profile' | 'stream' = 'profile';
   private lastFlashEvent: FeedEvent | null = null;
   private flashTimer: ReturnType<typeof setTimeout> | null = null;
+  private renderedView = '';
 
   public mount(): void {
     if (typeof document === 'undefined') return;
@@ -45,9 +47,11 @@ export class InPageHud {
   }
 
   public onFeedEvent(event: FeedEvent): void {
+    // Optimistic local append for an instant flash; the background's storage
+    // write follows within milliseconds and replaces this list via onChanged.
     this.events.push(event);
-    if (this.events.length > 120) {
-      this.events = this.events.slice(-120);
+    if (this.events.length > MAX_EVENTS) {
+      this.events = this.events.slice(-MAX_EVENTS);
     }
     this.lastFlashEvent = event;
     if (this.flashTimer) clearTimeout(this.flashTimer);
@@ -59,17 +63,29 @@ export class InPageHud {
     this.recomputeProfile();
   }
 
+  /**
+   * chrome.storage.local (written by the background worker) is the source of
+   * truth shared by every tab's HUD: initial hydrate + live onChanged sync keeps
+   * a second TikTok/YouTube/Reddit tab current and propagates Reset everywhere.
+   */
   private hydrateFromStorage(): void {
     try {
       chrome.storage?.local?.get?.([STORAGE_KEY], (res) => {
         const stored = res?.[STORAGE_KEY];
         if (Array.isArray(stored) && stored.length > 0 && this.events.length === 0) {
-          this.events = (stored as FeedEvent[]).slice(-120);
+          this.events = (stored as FeedEvent[]).slice(-MAX_EVENTS);
           this.recomputeProfile();
         }
       });
+      chrome.storage?.onChanged?.addListener((changes, area) => {
+        if (area !== 'local' || !(STORAGE_KEY in changes)) return;
+        const next = changes[STORAGE_KEY].newValue;
+        this.events = Array.isArray(next) ? (next as FeedEvent[]).slice(-MAX_EVENTS) : [];
+        if (this.events.length === 0) this.lastFlashEvent = null;
+        this.recomputeProfile();
+      });
     } catch {
-      // Ignore if storage unavailable
+      // Ignore if storage unavailable (e.g. extension reloaded under this tab)
     }
   }
 
@@ -110,12 +126,14 @@ export class InPageHud {
     this.events = [];
     this.profile = null;
     this.lastFlashEvent = null;
-    try {
-      chrome.storage?.local?.remove?.([STORAGE_KEY]);
-    } catch {
-      // Ignore
-    }
     this.render();
+    try {
+      // Background clears its buffer + badge, removes the storage key (which
+      // clears every other tab's HUD) and tells open dashboards / Side Panels.
+      chrome.runtime.sendMessage({ type: 'GETDIFF_RESET' }).catch(() => {});
+    } catch {
+      // Ignore (extension context invalidated)
+    }
   }
 
   private getTopTags(limit = 7): InferredTag[] {
@@ -124,6 +142,17 @@ export class InPageHud {
   }
 
   private render(): void {
+    if (!this.shadow) return;
+    // Full re-render replaces the drawer body; keep the user's scroll position.
+    const sameView = this.renderedView === `${this.expanded}:${this.activeTab}`;
+    const prevScroll = sameView ? (this.shadow.querySelector<HTMLElement>('.gd-body')?.scrollTop ?? 0) : 0;
+    this.renderedView = `${this.expanded}:${this.activeTab}`;
+    this.renderInner();
+    const body = this.shadow.querySelector<HTMLElement>('.gd-body');
+    if (body && prevScroll) body.scrollTop = prevScroll;
+  }
+
+  private renderInner(): void {
     if (!this.shadow) return;
 
     const count = this.events.length;
@@ -423,8 +452,11 @@ const HUD_STYLES = `
     color: #38bdf8;
     font-weight: 600;
   }
-  .gd-flash-text { color: #d4d4d8; max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
+  .gd-flash-text { color: #d4d4d8; flex-shrink: 0; max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
   .gd-flash-tag {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     color: #4ade80;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-weight: 600;

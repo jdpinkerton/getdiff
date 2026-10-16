@@ -22,7 +22,7 @@ const TABS: { id: Tab; label: string; sub: string; icon: typeof Activity }[] = [
   { id: 'diff', label: 'Identity Diff', sub: 'Official vs. inferred', icon: GitCompareArrows },
 ];
 
-function Logo() {
+function Logo({ compact = false }: { compact?: boolean }) {
   return (
     <div className="flex items-center gap-2.5">
       <div className="grid size-8 place-items-center rounded-md bg-zinc-900 font-mono text-sm font-bold ring-1 ring-zinc-700">
@@ -33,13 +33,13 @@ function Logo() {
         <h1 className="font-mono text-lg font-bold leading-none tracking-tight">
           get<span className="text-green-400">diff</span>
         </h1>
-        <p className="text-[11px] text-zinc-500">Zero-Trust Algorithmic Auditor</p>
+        {!compact && <p className="text-[11px] text-zinc-500">Zero-Trust Algorithmic Auditor</p>}
       </div>
     </div>
   );
 }
 
-function ZeroTrustBadge({ onClick }: { onClick: () => void }) {
+function ZeroTrustBadge({ onClick, compact = false }: { onClick: () => void; compact?: boolean }) {
   return (
     <button
       type="button"
@@ -49,17 +49,22 @@ function ZeroTrustBadge({ onClick }: { onClick: () => void }) {
     >
       <span className="size-1.5 rounded-full bg-green-400 animate-pulse" />
       <Lock className="size-3 text-green-400" />
-      <span>Network-locked · 100% local</span>
-      <span className="rounded bg-green-500/20 px-1 py-0.2 text-[9px] uppercase tracking-wider text-green-300 group-hover:bg-green-500/30">
-        Inspect
-      </span>
+      <span className="whitespace-nowrap">{compact ? '100% local' : 'Network-locked · 100% local'}</span>
+      {!compact && (
+        <span className="rounded bg-green-500/20 px-1 py-0.2 text-[9px] uppercase tracking-wider text-green-300 group-hover:bg-green-500/30">
+          Inspect
+        </span>
+      )}
     </button>
   );
 }
 
 function LiveView({ sim }: { sim: ReturnType<typeof useSimulation> }) {
   const { busy } = useProfilerStatus();
-  const extBridge = useExtensionBridge(sim.sessionId, sim.sourceMode === 'extension');
+  // A Reset from any HUD / other dashboard starts a fresh live session here too.
+  const extBridge = useExtensionBridge(sim.sessionId, sim.sourceMode === 'extension', () => {
+    if (sim.sourceMode === 'extension') void sim.reset(undefined, { propagate: false });
+  });
   const sid = sim.sessionId ?? '';
   const [subPane, setSubPane] = useState<LiveSubPane>('profile');
 
@@ -125,7 +130,11 @@ function LiveView({ sim }: { sim: ReturnType<typeof useSimulation> }) {
           <FeedStream events={events} total={total} running={sim.running || sim.sourceMode === 'extension'} />
         </div>
         <div className={`${subPane === 'profile' ? 'flex' : 'hidden'} min-h-0 flex-col lg:flex`}>
-          <ShadowProfilePanel profile={profile} busy={busy} persona={sim.persona} />
+          <ShadowProfilePanel
+            profile={profile}
+            busy={busy}
+            persona={sim.sourceMode === 'simulation' ? sim.persona : undefined}
+          />
         </div>
       </div>
     </div>
@@ -160,19 +169,25 @@ export function App() {
   return (
     <div className="mx-auto flex h-screen max-w-[1600px] flex-col gap-3 p-3 sm:gap-4 sm:p-4">
       <header className="flex flex-wrap items-center justify-between gap-2.5">
-        <Logo />
-        <nav className="flex gap-1 rounded-lg bg-zinc-900 p-1 ring-1 ring-zinc-800">
+        <Logo compact={sidePanel} />
+        <nav
+          className={`flex gap-1 rounded-lg bg-zinc-900 p-1 ring-1 ring-zinc-800 ${
+            sidePanel ? 'order-last grid w-full grid-cols-3' : ''
+          }`}
+        >
           {TABS.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left transition sm:px-3 ${tab === t.id ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'}`}
+              className={`flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left transition sm:px-3 ${
+                sidePanel ? 'justify-center gap-1.5 px-1.5' : ''
+              } ${tab === t.id ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'}`}
             >
               <t.icon className="size-4 shrink-0" />
               <span>
-                <span className="block text-xs font-medium leading-tight sm:text-sm">
-                  {t.label}
+                <span className="block whitespace-nowrap text-xs font-medium leading-tight sm:text-sm">
+                  {sidePanel ? t.label.replace(' Mode', '') : t.label}
                 </span>
                 <span className="hidden text-[10px] leading-tight text-zinc-500 xl:block">{t.sub}</span>
               </span>
@@ -184,13 +199,13 @@ export function App() {
             <button
               type="button"
               onClick={handleOpenFullTab}
-              className="inline-flex items-center gap-1 rounded-full bg-zinc-900 px-2.5 py-1 font-mono text-[11px] text-zinc-300 ring-1 ring-zinc-700 transition hover:bg-zinc-800 hover:text-white"
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-zinc-900 px-2.5 py-1 font-mono text-[11px] text-zinc-300 ring-1 ring-zinc-700 transition hover:bg-zinc-800 hover:text-white"
               title="Open getdiff in a full-width 3-column browser tab"
             >
-              <ExternalLink className="size-3" /> Full Tab
+              <ExternalLink className="size-3" /> Full
             </button>
           )}
-          <ZeroTrustBadge onClick={() => setInspectorOpen(true)} />
+          <ZeroTrustBadge compact={sidePanel} onClick={() => setInspectorOpen(true)} />
         </div>
       </header>
 
@@ -210,7 +225,7 @@ export function App() {
         )}
       </main>
 
-      <footer className="flex items-center justify-between text-[11px] text-zinc-600">
+      <footer className={`${sidePanel ? 'hidden' : 'flex'} items-center justify-between text-[11px] text-zinc-600`}>
         <span>100% Client-Side Sousveillance · No accounts, no upload, no telemetry</span>
         <span className="hidden font-mono sm:inline">IndexedDB · JSZip Web Worker · WebLLM · Gemini Nano</span>
       </footer>

@@ -88,6 +88,17 @@
   - Dual build: `npm run build:all` compiles both web app (`dist/`) and extension (`dist-extension/`) cleanly.
   - Automated test: `node scripts/smoke-test-phase3.mjs` verifies Manifest V3 compatibility, `sidePanel` config, and bundled artifacts.
 
+- [x] **HUD / Side Panel hardening (2026-10-16, Claude):** behavioural end-to-end testing in real Chromium found 6 pipeline bugs that the file-presence smoke tests could not see. Fixed:
+  - **Side Panel showed 0 events when opened mid-session** — `useExtensionBridge` connected before the session id was restored, so the `GETDIFF_HISTORY_SYNC` replay was filed under a throwaway `ext-live` session. The bridge now waits for the session id.
+  - **Every Side Panel re-open re-imported the whole buffer** — de-dup was in-memory only. Ingest now checks IndexedDB (`ts` index + session/platform/caption) before inserting.
+  - **HUD "Reset" was undone by the next scroll** — it only cleared `chrome.storage`; the background's in-memory buffer re-persisted everything and the badge never reset. New `GETDIFF_RESET` message: background clears buffer + badge + storage and broadcasts to every Side Panel / dashboard Port and localhost bridge. Dashboard "Clear Feed" (extension mode) sends the same reset, so all surfaces stay consistent.
+  - **HUDs in other tabs went stale** — each tab only hydrated once. HUD now follows `chrome.storage.onChanged`, so every TikTok/YouTube/Reddit tab shows the same live count/profile and Reset clears all of them.
+  - **MV3 service-worker wake could wipe the buffer** — storage restore was async while the waking message was handled immediately, overwriting history with one event. All handlers now await a `ready` promise.
+  - HUD drawer keeps its scroll position across live re-renders; pill no longer crushes the author name.
+  - Side Panel UI: compact single-row header (no wrapping), short tab labels, footer hidden; the simulation persona's "ground truth" box is hidden in Extension mode (real feeds have no ground truth).
+- [x] **Real end-to-end test (`scripts/e2e-extension.mjs`, `npm run test:e2e`):** loads `dist-extension/` into headless Chromium via Playwright, serves a synthetic YouTube feed through request interception (no network, no accounts), and asserts 18 behaviours: Side Panel registration, HUD mount/count, background buffering, history sync on panel open, live relay, no duplicates on re-open, drawer render, Reset propagation (buffer, badge, panel session), cross-tab HUD sync, buffer survival across a forced service-worker teardown, full-tab render, zero page errors. Pre-fix build: 9/18. Current build: 18/18 (3 consecutive runs).
+  - **Not covered by automation:** the actual browser Side Panel chrome (headless has none — the panel page is tested as a narrow tab), `sidePanel.open()` from the HUD button (requires a real user gesture), and live TikTok/YouTube/Reddit DOM selectors (verify manually; platforms change markup often).
+
 ---
 
 ### Phase 4: Portfolio Polish & Zero-Trust Verification ✅
@@ -122,6 +133,8 @@ Compiles web app to `dist/` (including `dist/_headers`) and standalone extension
 ```powershell
 node scripts/smoke-test-phase3.mjs
 node scripts/smoke-test-phase4.mjs
+npx.cmd playwright install chromium   # once
+npm.cmd run test:e2e                  # real-browser extension test (needs build:all first)
 ```
 
 ### 3. Test Live in Browser

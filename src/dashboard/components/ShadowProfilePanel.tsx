@@ -44,7 +44,8 @@ function TagGroup({ category, tags }: { category: TagCategory; tags: InferredTag
   );
 }
 
-export function ShadowProfilePanel({ profile, busy, persona }: { profile?: ShadowProfile; busy: boolean; persona: Persona }) {
+/** `persona` is only passed in Simulation mode — real extension feeds have no ground truth. */
+export function ShadowProfilePanel({ profile, busy, persona }: { profile?: ShadowProfile; busy: boolean; persona?: Persona }) {
   const [showTruth, setShowTruth] = useState(false);
   const cats: TagCategory[] = ['interest', 'psychographic', 'commercial', 'demographic'];
 
@@ -108,7 +109,7 @@ export function ShadowProfilePanel({ profile, busy, persona }: { profile?: Shado
           </div>
         )}
 
-        <div className="rounded-lg ring-1 ring-zinc-800">
+        {persona && <div className="rounded-lg ring-1 ring-zinc-800">
           <button type="button" onClick={() => setShowTruth((s) => !s)} className="flex w-full items-center justify-between px-3 py-2 text-xs text-zinc-400 hover:text-zinc-200">
             <span>Ground truth for <span className="text-zinc-200">{persona.name.split(':')[0]}</span> (hidden from the AI)</span>
             <ChevronDown className={`size-4 transition ${showTruth ? 'rotate-180' : ''}`} />
@@ -118,7 +119,7 @@ export function ShadowProfilePanel({ profile, busy, persona }: { profile?: Shado
               {persona.groundTruth.map((g) => <li key={g}>• {g}</li>)}
             </ul>
           )}
-        </div>
+        </div>}
       </div>
     </Panel>
   );

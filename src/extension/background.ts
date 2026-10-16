@@ -1,7 +1,13 @@
 import type { FeedEvent } from '@/shared/types';
-import type { ExtensionFeedMessage, ExtensionHistorySyncMessage, ExtensionMessage } from './types';
+import type {
+  ExtensionFeedMessage,
+  ExtensionHistorySyncMessage,
+  ExtensionMessage,
+  ExtensionResetMessage,
+} from './types';
 
 const STORAGE_KEY = 'getdiff.recentEvents';
+const COUNT_KEY = 'getdiff.capturedCount';
 const MAX_BUFFER = 150;
 
 let capturedCount = 0;
@@ -16,45 +22,67 @@ chrome.sidePanel
   ?.setPanelBehavior?.({ openPanelOnActionClick: true })
   .catch((err: unknown) => console.warn('[getdiff] sidePanel behavior error:', err));
 
-// Restore buffered events from chrome.storage.local on service worker wake
-chrome.storage?.local?.get([STORAGE_KEY], (result) => {
-  const stored = result?.[STORAGE_KEY];
-  if (Array.isArray(stored)) {
-    recentEvents = stored as FeedEvent[];
-    capturedCount = recentEvents.length;
-    if (capturedCount > 0) {
-      chrome.action?.setBadgeText?.({ text: String(capturedCount) });
+/**
+ * MV3 service workers are torn down after ~30s idle and re-woken by the next
+ * message. Restoring the buffer is async, so every handler awaits `ready`
+ * before touching state — otherwise the waking message would be pushed onto
+ * an empty array and overwrite the stored history with a single event.
+ */
+const ready: Promise<void> = (async () => {
+  try {
+    const result = await chrome.storage.local.get([STORAGE_KEY, COUNT_KEY]);
+    const stored = result?.[STORAGE_KEY];
+    if (Array.isArray(stored)) recentEvents = stored as FeedEvent[];
+    const count = result?.[COUNT_KEY];
+    capturedCount = typeof count === 'number' ? count : recentEvents.length;
+    updateBadge();
+  } catch (err) {
+    console.warn('[getdiff] Failed to restore event buffer', err);
+  }
+})();
+
+function updateBadge() {
+  try {
+    chrome.action?.setBadgeText?.({ text: capturedCount > 0 ? String(capturedCount) : '' });
+  } catch {
+    // Ignore action errors if badge not supported
+  }
+}
+
+function broadcast(message: ExtensionMessage) {
+  for (const port of dashboardPorts) {
+    try {
+      port.postMessage(message);
+    } catch (err) {
+      console.warn('[getdiff] Failed to post to dashboard port', err);
     }
   }
-});
+}
 
 // 1. Maintain long-lived Port connections from Side Panel and localhost Dashboard tab(s)
 chrome.runtime.onConnect.addListener((port) => {
-  if (port.name === 'getdiff-dashboard') {
-    dashboardPorts.add(port);
-    console.log(`[getdiff] Dashboard/SidePanel port connected. Active ports: ${dashboardPorts.size}`);
+  if (port.name !== 'getdiff-dashboard') return;
+  dashboardPorts.add(port);
+  console.log(`[getdiff] Dashboard/SidePanel port connected. Active ports: ${dashboardPorts.size}`);
 
-    // Immediately sync any buffered events so newly opened Side Panels have full history
-    if (recentEvents.length > 0) {
-      const syncMsg: ExtensionHistorySyncMessage = {
-        type: 'GETDIFF_HISTORY_SYNC',
-        events: recentEvents,
-      };
-      try {
-        port.postMessage(syncMsg);
-      } catch (err) {
-        console.warn('[getdiff] Failed to send initial history sync', err);
-      }
+  port.onDisconnect.addListener(() => {
+    dashboardPorts.delete(port);
+    console.log(`[getdiff] Dashboard port disconnected. Remaining ports: ${dashboardPorts.size}`);
+  });
+
+  // Sync buffered events so a Side Panel opened mid-session has full history.
+  void ready.then(() => {
+    if (recentEvents.length === 0 || !dashboardPorts.has(port)) return;
+    const syncMsg: ExtensionHistorySyncMessage = { type: 'GETDIFF_HISTORY_SYNC', events: recentEvents };
+    try {
+      port.postMessage(syncMsg);
+    } catch (err) {
+      console.warn('[getdiff] Failed to send initial history sync', err);
     }
-
-    port.onDisconnect.addListener(() => {
-      dashboardPorts.delete(port);
-      console.log(`[getdiff] Dashboard port disconnected. Remaining ports: ${dashboardPorts.size}`);
-    });
-  }
+  });
 });
 
-// 2. Listen for messages from content scripts & HUD
+// 2. Listen for messages from content scripts, HUD, and dashboards
 chrome.runtime.onMessage.addListener(
   (
     message: ExtensionMessage,
@@ -62,8 +90,12 @@ chrome.runtime.onMessage.addListener(
     sendResponse: (response?: unknown) => void,
   ) => {
     if (message.type === 'GETDIFF_FEED_TELEMETRY') {
-      void handleFeedTelemetry(message);
-      sendResponse({ received: true });
+      void ready.then(() => handleFeedTelemetry(message)).then(() => sendResponse({ received: true }));
+      return true;
+    }
+
+    if (message.type === 'GETDIFF_RESET') {
+      void ready.then(() => handleReset()).then(() => sendResponse({ reset: true }));
       return true;
     }
 
@@ -73,36 +105,38 @@ chrome.runtime.onMessage.addListener(
         version: chrome.runtime.getManifest().version,
         connectedTabs: dashboardPorts.size,
       });
-      return true;
+      return false;
     }
 
     if (message.type === 'GETDIFF_OPEN_SIDEPANEL') {
+      // sidePanel.open() must run synchronously inside the user-gesture window
+      // propagated from the HUD click, so no awaits before this call.
       const tabId = sender.tab?.id;
       const windowId = sender.tab?.windowId;
-      if (chrome.sidePanel?.open) {
-        const opts = tabId ? { tabId } : windowId ? { windowId } : undefined;
-        if (opts) {
-          chrome.sidePanel
-            .open(opts)
-            .then(() => sendResponse({ opened: true }))
-            .catch((err: unknown) => {
-              console.warn('[getdiff] sidePanel.open failed, opening tab instead:', err);
-              void openFullDashboardTab();
-              sendResponse({ opened: false, fallback: 'tab' });
-            });
-          return true;
-        }
+      const opts = tabId !== undefined ? { tabId } : windowId !== undefined ? { windowId } : undefined;
+      if (chrome.sidePanel?.open && opts) {
+        chrome.sidePanel
+          .open(opts)
+          .then(() => sendResponse({ opened: true }))
+          .catch((err: unknown) => {
+            console.warn('[getdiff] sidePanel.open failed, opening tab instead:', err);
+            void openFullDashboardTab();
+            sendResponse({ opened: false, fallback: 'tab' });
+          });
+        return true;
       }
       void openFullDashboardTab();
       sendResponse({ opened: false, fallback: 'tab' });
-      return true;
+      return false;
     }
 
     if (message.type === 'GETDIFF_OPEN_DASHBOARD') {
       void openFullDashboardTab();
       sendResponse({ opened: true });
-      return true;
+      return false;
     }
+
+    return false;
   },
 );
 
@@ -130,6 +164,22 @@ async function openFullDashboardTab() {
   }
 }
 
+async function handleReset() {
+  recentEvents = [];
+  capturedCount = 0;
+  updateBadge();
+  try {
+    // Removing the key fires storage.onChanged → every in-page HUD clears itself.
+    await chrome.storage.local.remove([STORAGE_KEY, COUNT_KEY]);
+  } catch {
+    // Ignore storage errors
+  }
+  const msg: ExtensionResetMessage = { type: 'GETDIFF_RESET' };
+  broadcast(msg);
+  await relayToLocalhostTabs(msg);
+  console.log('[getdiff] Live session buffer reset');
+}
+
 async function handleFeedTelemetry(message: ExtensionFeedMessage) {
   capturedCount++;
   recentEvents.push(message.event);
@@ -138,37 +188,29 @@ async function handleFeedTelemetry(message: ExtensionFeedMessage) {
   }
 
   try {
-    chrome.storage?.local?.set?.({ [STORAGE_KEY]: recentEvents });
+    // storage.onChanged also keeps every open HUD (other tabs) in sync.
+    await chrome.storage.local.set({ [STORAGE_KEY]: recentEvents, [COUNT_KEY]: capturedCount });
   } catch {
     // Ignore storage errors
   }
-
-  try {
-    chrome.action?.setBadgeText?.({ text: String(capturedCount) });
-  } catch {
-    // Ignore action errors if badge not supported
-  }
+  updateBadge();
 
   console.log(
     `[getdiff] Relaying ${message.event.platform} feed item: "${message.event.caption.slice(0, 40)}" (ports: ${dashboardPorts.size})`,
   );
 
-  // Direct delivery via active Ports (Side Panel + localhost bridge)
-  for (const port of dashboardPorts) {
-    try {
-      port.postMessage(message);
-    } catch (err) {
-      console.warn('[getdiff] Failed to post to dashboard port', err);
-    }
-  }
+  // Direct delivery via active Ports (Side Panel, extension tab, localhost bridge)
+  broadcast(message);
+  // Fallback for localhost dashboard tabs whose bridge Port is mid-reconnect
+  // (the dashboard de-duplicates, so double delivery is harmless).
+  await relayToLocalhostTabs(message);
+}
 
-  // Secondary fallback: query tabs matching localhost
+async function relayToLocalhostTabs(message: ExtensionMessage) {
   try {
-    const tabs = await chrome.tabs.query({});
+    const tabs = await chrome.tabs.query({ url: ['http://localhost/*', 'http://127.0.0.1/*'] });
     for (const tab of tabs) {
-      if (tab.id && tab.url && (tab.url.includes('localhost') || tab.url.includes('127.0.0.1'))) {
-        chrome.tabs.sendMessage(tab.id, message).catch(() => {});
-      }
+      if (tab.id) chrome.tabs.sendMessage(tab.id, message).catch(() => {});
     }
   } catch {
     // Suppress tab query errors

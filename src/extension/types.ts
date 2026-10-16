@@ -28,7 +28,17 @@ export interface ExtensionOpenDashboardMessage {
   type: 'GETDIFF_OPEN_DASHBOARD';
 }
 
+/**
+ * Clears the shared live-session buffer everywhere: background buffer + badge,
+ * every in-page HUD (via chrome.storage.onChanged), and every connected
+ * dashboard / Side Panel (broadcast over their Ports).
+ */
+export interface ExtensionResetMessage {
+  type: 'GETDIFF_RESET';
+}
+
 export type ExtensionMessage =
+  | ExtensionResetMessage
   | ExtensionFeedMessage
   | ExtensionHistorySyncMessage
   | ExtensionPingMessage

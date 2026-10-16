@@ -9,7 +9,14 @@ import type {
   ExtensionHistorySyncMessage,
   ExtensionMessage,
   ExtensionPongMessage,
+  ExtensionResetMessage,
 } from '@/extension/types';
+
+type BridgePayload =
+  | ExtensionFeedMessage
+  | ExtensionHistorySyncMessage
+  | ExtensionPongMessage
+  | ExtensionResetMessage;
 import { networkMonitor } from '@/shared/networkMonitor';
 
 export const profiler = new Profiler(engineController);
@@ -26,6 +33,25 @@ export const isExtensionPage = () =>
 
 export const isSidePanelPage = () =>
   typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('mode') === 'sidepanel';
+
+let lastLocalResetAt = 0;
+
+/**
+ * Ask the extension to clear its shared live buffer (background badge + every
+ * in-page HUD). Inside the Side Panel / extension tab we can message the
+ * background directly; on localhost the bridge content script relays it.
+ */
+function notifyExtensionReset() {
+  lastLocalResetAt = Date.now();
+  if (isExtensionPage() && typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+    chrome.runtime.sendMessage({ type: 'GETDIFF_RESET' }).catch(() => {});
+  } else {
+    window.postMessage({ type: 'GETDIFF_RESET_REQUEST' }, '*');
+  }
+}
+
+/** True if a GETDIFF_RESET broadcast is just the echo of our own reset. */
+const isOwnResetEcho = () => Date.now() - lastLocalResetAt < 2000;
 
 /**
  * Owns the Live Stream state: toggles between Simulated Demo and
@@ -120,7 +146,10 @@ export function useSimulation() {
   }, [sourceMode]);
 
   const reset = useCallback(
-    async (pid: string = personaId) => {
+    async (pid: string = personaId, opts: { propagate?: boolean } = {}) => {
+      if (sourceMode === 'extension' && opts.propagate !== false) {
+        notifyExtensionReset();
+      }
       emitter.current?.stop();
       await clearLiveData();
       const sid = newSessionId(sourceMode === 'extension' ? 'ext' : 'sim');
@@ -162,7 +191,11 @@ export function useSimulation() {
  * chrome.runtime.connect when running inside the Side Panel / extension tab,
  * or via window.postMessage from bridge.ts when running on localhost).
  */
-export function useExtensionBridge(activeSessionId: string | null, enabled: boolean) {
+export function useExtensionBridge(
+  activeSessionId: string | null,
+  enabled: boolean,
+  onReset?: () => void,
+) {
   const [installed, setInstalled] = useState(() => isExtensionPage());
   const [version, setVersion] = useState<string | null>(() => {
     try {
@@ -175,14 +208,29 @@ export function useExtensionBridge(activeSessionId: string | null, enabled: bool
   });
   const [eventCount, setEventCount] = useState(0);
   const seenKeys = useRef<Set<string>>(new Set());
+  const onResetRef = useRef(onReset);
+  onResetRef.current = onReset;
 
   useEffect(() => {
+    // Wait until the session id has been restored from IndexedDB; connecting
+    // earlier would file the background's history sync under a throwaway id.
+    if (!activeSessionId) return;
+
     const ingestEvent = async (raw: FeedEvent) => {
-      const key = `${raw.platform}:${raw.ts}:${raw.caption.slice(0, 40)}`;
+      const targetSid = enabled ? activeSessionId : 'ext-live';
+      const key = `${targetSid}:${raw.platform}:${raw.ts}:${raw.caption.slice(0, 40)}`;
       if (seenKeys.current.has(key)) return false;
       seenKeys.current.add(key);
 
-      const targetSid = enabled && activeSessionId ? activeSessionId : 'ext-live';
+      // Persistent de-dup: the background replays its whole buffer every time
+      // a Side Panel / dashboard (re)connects, so skip rows already stored.
+      const existing = await db.events
+        .where('ts')
+        .equals(raw.ts)
+        .filter((e) => e.sessionId === targetSid && e.platform === raw.platform && e.caption === raw.caption)
+        .count();
+      if (existing > 0) return false;
+
       const feedEvent: FeedEvent = {
         ...raw,
         sessionId: targetSid,
@@ -192,10 +240,11 @@ export function useExtensionBridge(activeSessionId: string | null, enabled: bool
       return targetSid;
     };
 
-    const handleExtensionPayload = async (
-      data: ExtensionFeedMessage | ExtensionHistorySyncMessage | ExtensionPongMessage,
-    ) => {
-      if (data?.type === 'GETDIFF_PONG') {
+    const handleExtensionPayload = async (data: BridgePayload) => {
+      if (data?.type === 'GETDIFF_RESET') {
+        seenKeys.current.clear();
+        if (!isOwnResetEcho()) onResetRef.current?.();
+      } else if (data?.type === 'GETDIFF_PONG') {
         setInstalled(true);
         setVersion(data.version);
       } else if (data?.type === 'GETDIFF_FEED_TELEMETRY' && data.event) {
@@ -223,7 +272,7 @@ export function useExtensionBridge(activeSessionId: string | null, enabled: bool
 
     // 1. Direct chrome.runtime Port when running inside extension Side Panel or extension tab
     let directPort: chrome.runtime.Port | null = null;
-    if (typeof chrome !== 'undefined' && chrome.runtime?.connect) {
+    if (isExtensionPage() && typeof chrome !== 'undefined' && chrome.runtime?.connect) {
       try {
         setInstalled(true);
         if (chrome.runtime.getManifest) {
@@ -234,7 +283,8 @@ export function useExtensionBridge(activeSessionId: string | null, enabled: bool
           if (
             msg.type === 'GETDIFF_FEED_TELEMETRY' ||
             msg.type === 'GETDIFF_HISTORY_SYNC' ||
-            msg.type === 'GETDIFF_PONG'
+            msg.type === 'GETDIFF_PONG' ||
+            msg.type === 'GETDIFF_RESET'
           ) {
             void handleExtensionPayload(msg);
           }
@@ -247,11 +297,12 @@ export function useExtensionBridge(activeSessionId: string | null, enabled: bool
     // 2. window.postMessage listener (for localhost dashboard via bridge.ts)
     const handleWindowMessage = (event: MessageEvent) => {
       if (event.source !== window) return;
-      const data = event.data as ExtensionFeedMessage | ExtensionHistorySyncMessage | ExtensionPongMessage;
+      const data = event.data as BridgePayload;
       if (
         data?.type === 'GETDIFF_PONG' ||
         data?.type === 'GETDIFF_FEED_TELEMETRY' ||
-        data?.type === 'GETDIFF_HISTORY_SYNC'
+        data?.type === 'GETDIFF_HISTORY_SYNC' ||
+        data?.type === 'GETDIFF_RESET'
       ) {
         void handleExtensionPayload(data);
       }
