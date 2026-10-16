@@ -8,3 +8,4 @@ dist-extension/
 # Never commit real personal data exports
 exports/
 *.real.zip
+e2e-screenshots/

@@ -32,6 +32,7 @@ export function HistoryView({ onGoToDiff }: { onGoToDiff?: () => void }) {
     archives.find((a) => (activeId ? a.id === activeId : true)) ?? archives[0];
 
   const handleFile = async (file: File) => {
+    if (progress) return; // one import at a time (the dropzone stays live while the overlay shows)
     setErrorMsg(null);
     try {
       const summary = await parseArchiveFile(file, (p) => setProgress(p));
@@ -99,7 +100,7 @@ export function HistoryView({ onGoToDiff }: { onGoToDiff?: () => void }) {
           </h3>
           <p className="mt-1 text-xs text-zinc-400 max-w-sm">
             Drop your official TikTok <code className="text-zinc-300">user_data.zip</code> or Google Takeout archive.
-            Parsed 100% locally in a Web Worker—0 bytes leave your machine.
+            Parsed locally in a Web Worker in this tab; the archive is never uploaded.
           </p>
 
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
@@ -237,7 +238,11 @@ export function HistoryView({ onGoToDiff }: { onGoToDiff?: () => void }) {
                 Explicit interest buckets the platform officially assigned to your account in its ad-targeting settings:
               </p>
               {activeArchive.inferredInterests.length === 0 ? (
-                <p className="text-xs text-zinc-600">No inferred interests found in this export.</p>
+                <p className="text-xs text-zinc-600">
+                  {activeArchive.platform === 'google'
+                    ? "Google Takeout activity files don't include the interests Google infers (those live in My Ad Center), so the official side of the diff will be empty for this import."
+                    : 'No inferred interests found in this export.'}
+                </p>
               ) : (
                 <div className="flex flex-wrap gap-2">
                   {activeArchive.inferredInterests.map((interest) => (
@@ -256,7 +261,9 @@ export function HistoryView({ onGoToDiff }: { onGoToDiff?: () => void }) {
               className="p-4"
             >
               <p className="text-xs text-zinc-400 mb-3">
-                Advertisers who uploaded custom audience lists or targeted your account based on platform activity:
+                {activeArchive.platform === 'google'
+                  ? 'Advertisers whose ads appear in this activity history (entries marked "From Google Ads"):'
+                  : 'Advertisers listed in the export as targeting you, plus businesses that shared your off-platform activity with the platform:'}
               </p>
               {activeArchive.advertisers.length === 0 ? (
                 <p className="text-xs text-zinc-600">No advertiser list found in this export.</p>

@@ -2,10 +2,41 @@ import type { GdprArchiveSummary } from '@/shared/types';
 import { createEmptyHeatmap, parseDateSafe } from './tiktok';
 
 /**
- * Parses Google Takeout archives (e.g. YouTube watch-history.json or MyActivity.json).
+ * Parses Google Takeout activity JSON (YouTube watch-history.json,
+ * search-history.json or a My Activity export).
+ *
+ * Takeout activity files are a list of {header, title, titleUrl, subtitles,
+ * details, time}. `subtitles` names the *channel* for a watched video — not an
+ * advertiser. Ads appear as entries whose `details` say "From Google Ads"
+ * (or that sit under an "Ads" header); only those feed the advertiser list.
+ * Takeout activity files don't contain Google's inferred interests, so that
+ * list stays empty for Google imports.
  */
+
+interface TakeoutEntry {
+  header?: unknown;
+  title?: unknown;
+  subtitles?: Array<{ name?: unknown }>;
+  details?: Array<{ name?: unknown }>;
+  time?: unknown;
+}
+
+function isAdEntry(e: TakeoutEntry): boolean {
+  if (typeof e.header === 'string' && /^(google )?ads$/i.test(e.header.trim())) return true;
+  return Array.isArray(e.details) && e.details.some((d) => typeof d?.name === 'string' && /from google ads/i.test(d.name));
+}
+
+function advertiserOf(e: TakeoutEntry): string | null {
+  const sub = Array.isArray(e.subtitles) ? e.subtitles.find((s) => typeof s?.name === 'string')?.name : undefined;
+  if (typeof sub === 'string' && sub.trim() && !sub.startsWith('http')) return sub.trim();
+  if (typeof e.title === 'string') {
+    const t = e.title.replace(/^(Watched|Viewed|Visited|Clicked)\s+/i, '').trim();
+    if (t && !t.startsWith('http')) return t.slice(0, 80);
+  }
+  return null;
+}
+
 export function parseGoogleJson(data: unknown, fileName: string): GdprArchiveSummary {
-  const inferredInterests: string[] = [];
   const advertisers: string[] = [];
   const heatmap = createEmptyHeatmap();
 
@@ -15,27 +46,22 @@ export function parseGoogleJson(data: unknown, fileName: string): GdprArchiveSum
 
   const entries = Array.isArray(data) ? data : [];
 
-  for (const entry of entries) {
-    if (!entry || typeof entry !== 'object') continue;
-    const timeStr = (entry as { time?: unknown }).time;
-    const ts = parseDateSafe(timeStr);
+  for (const raw of entries) {
+    if (!raw || typeof raw !== 'object') continue;
+    const entry = raw as TakeoutEntry;
+
+    if (isAdEntry(entry)) {
+      const adv = advertiserOf(entry);
+      if (adv) advertisers.push(adv);
+    }
+
+    const ts = parseDateSafe(entry.time);
     if (ts !== null) {
       totalItemsViewed++;
       firstActivity = firstActivity === undefined ? ts : Math.min(firstActivity, ts);
       lastActivity = lastActivity === undefined ? ts : Math.max(lastActivity, ts);
-
       const d = new Date(ts);
       heatmap[d.getDay()][d.getHours()]++;
-    }
-
-    // Google sometimes labels categories or channels in details or subtitles
-    const subtitles = (entry as { subtitles?: Array<{ name?: string }> }).subtitles;
-    if (Array.isArray(subtitles)) {
-      for (const sub of subtitles) {
-        if (sub?.name && !sub.name.startsWith('http')) {
-          advertisers.push(sub.name);
-        }
-      }
     }
   }
 
@@ -43,7 +69,7 @@ export function parseGoogleJson(data: unknown, fileName: string): GdprArchiveSum
     importedAt: Date.now(),
     platform: 'google',
     fileName,
-    inferredInterests: [...new Set(inferredInterests)],
+    inferredInterests: [],
     advertisers: [...new Set(advertisers)].slice(0, 50),
     activityHeatmap: heatmap,
     stats: {

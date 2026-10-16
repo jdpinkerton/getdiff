@@ -79,7 +79,12 @@ self.onmessage = async (event: MessageEvent<WorkerInMessage>) => {
         }
 
         if (!targetFile) {
-          throw new Error('No valid TikTok (user_data.json) or Google Takeout JSON files found inside the .zip archive.');
+          const hasHtmlHistory = Object.keys(zipContent.files).some((p) => /(watch|search)-history\.html$|myactivity\.html$/i.test(p));
+          throw new Error(
+            hasHtmlHistory
+              ? 'This Google Takeout archive contains HTML history files. Re-export with "Multiple formats → History: JSON" selected, then drop the new .zip here.'
+              : 'No TikTok (user_data*.json) or Google Takeout JSON history files found inside the .zip archive. For TikTok, request your data in JSON format.',
+          );
         }
 
         report('reading', `Extracting ${targetFile.name}…`, 65);

@@ -2,7 +2,7 @@
   "name": "getdiff",
   "private": true,
   "version": "0.1.0",
-  "description": "Zero-Trust Algorithmic Auditor — 100% client-side shadow-profile profiler and GDPR export visualizer.",
+  "description": "Zero-Trust Algorithmic Auditor \u2014 100% client-side shadow-profile profiler and GDPR export visualizer.",
   "type": "module",
   "license": "MIT",
   "scripts": {
@@ -12,7 +12,9 @@
     "build:all": "npm run build && npm run build:extension",
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
-    "test:e2e": "node scripts/e2e-extension.mjs"
+    "test:e2e": "node scripts/e2e-extension.mjs",
+    "test": "vitest run",
+    "test:e2e:web": "node scripts/e2e-webapp.mjs"
   },
   "dependencies": {
     "@mlc-ai/web-llm": "^0.2.86",
@@ -34,6 +36,7 @@
     "playwright": "^1.64.1",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
-    "vite": "^8.3.4"
+    "vite": "^8.3.4",
+    "vitest": "^5.0.5"
   }
 }

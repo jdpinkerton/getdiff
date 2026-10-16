@@ -13,36 +13,7 @@ import { db } from '@/shared/db';
 import type { GdprArchiveSummary } from '@/shared/types';
 import { parseSampleArchiveData } from '@/parser/client';
 import { Chip, Panel } from './ui';
-
-// Simple fuzzy matching between official interests and live inferred tags
-function isSemanticMatch(official: string, live: string): boolean {
-  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
-  const o = norm(official);
-  const l = norm(live);
-
-  if (o === l || o.includes(l) || l.includes(o)) return true;
-
-  // Domain synonym clusters
-  const clusters = [
-    ['software', 'code', 'programming', 'developer', 'tech'],
-    ['hiking', 'camping', 'outdoor', 'trail', 'mountain'],
-    ['finance', 'investing', 'money', 'stocks', '401k'],
-    ['skiing', 'snowboard', 'snowsports', 'winter'],
-    ['fitness', 'gym', 'workout', 'lifting', 'calisthenics'],
-    ['anime', 'manga', 'otaku', 'webtoon'],
-    ['beer', 'craftbeer', 'brewery'],
-    ['coffee', 'espresso', 'tea'],
-    ['mindfulness', 'mentalhealth', 'therapy', 'wellness'],
-  ];
-
-  for (const c of clusters) {
-    const oMatch = c.some((w) => o.includes(w));
-    const lMatch = c.some((w) => l.includes(w));
-    if (oMatch && lMatch) return true;
-  }
-
-  return false;
-}
+import { computeIdentityDiff } from '../lib/identityDiff';
 
 export function IdentityDiffView({
   sessionId,
@@ -63,48 +34,17 @@ export function IdentityDiffView({
   const archives = useLiveQuery(() => db.archives.reverse().sortBy('importedAt'), [], []);
   const [selectedArchiveId, setSelectedArchiveId] = useState<number | null>(null);
 
+  // Default to the newest archive that actually lists inferred interests — a
+  // Google Takeout import has none, which would make the diff vacuous.
   const archive: GdprArchiveSummary | undefined =
-    archives.find((a) => (selectedArchiveId ? a.id === selectedArchiveId : true)) ?? archives[0];
+    (selectedArchiveId ? archives.find((a) => a.id === selectedArchiveId) : undefined) ??
+    archives.find((a) => a.inferredInterests.length > 0) ??
+    archives[0];
 
   // Compute diff comparison
   const diff = useMemo(() => {
     if (!archive && !profile) return null;
-
-    const officialList = archive?.inferredInterests ?? [];
-    const liveTags = profile?.tags ?? [];
-    const liveLabels = liveTags.map((t) => t.label);
-
-    const matches: Array<{ official: string; live: string; confidence: number }> = [];
-    const officialOnly: string[] = [];
-    const liveOnly: Array<{ label: string; category: string; confidence: number; evidence: string[] }> = [];
-
-    // Find matched and official-only
-    for (const off of officialList) {
-      const match = liveTags.find((l) => isSemanticMatch(off, l.label));
-      if (match) {
-        matches.push({ official: off, live: match.label, confidence: match.confidence });
-      } else {
-        officialOnly.push(off);
-      }
-    }
-
-    // Find live-only (hidden/subconscious signals)
-    for (const lt of liveTags) {
-      const isMatched = matches.some((m) => m.live === lt.label);
-      if (!isMatched) {
-        liveOnly.push({
-          label: lt.label,
-          category: lt.category,
-          confidence: lt.confidence,
-          evidence: lt.evidence,
-        });
-      }
-    }
-
-    const totalDistinct = new Set([...officialList, ...liveLabels]).size;
-    const similarity = totalDistinct > 0 ? Math.round((matches.length / totalDistinct) * 100) : 0;
-
-    return { matches, officialOnly, liveOnly, similarity, totalDistinct };
+    return computeIdentityDiff(archive?.inferredInterests ?? [], profile?.tags ?? []);
   }, [archive, profile]);
 
   if (!archive && !profile) {
