@@ -65,7 +65,8 @@ await ctx.route('https://www.youtube.com/**', (route) => {
 await ctx.route('https://www.tiktok.com/**', (route) => route.fulfill(html(TIKTOK_HTML)));
 await ctx.route('https://www.reddit.com/**', (route) => route.fulfill(html(REDDIT_HTML)));
 
-let sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker', { timeout: 10000 }));
+const isOurs = (w) => w.url().endsWith('/background.js');
+let sw = ctx.serviceWorkers().find(isOurs) ?? (await ctx.waitForEvent('serviceworker', { predicate: isOurs, timeout: 10000 }));
 const extId = new URL(sw.url()).host;
 const getSw = async () => ctx.serviceWorkers().find((w) => w.url().includes(extId)) ?? ctx.waitForEvent('serviceworker');
 
@@ -133,13 +134,19 @@ const stored = async () =>
 try {
   // ---- 0. Manifest / Side Panel registration
   check('Service worker registered', Boolean(extId), extId);
-  const opts = await sw.evaluate(async () => {
-    try {
-      return await chrome.sidePanel.getOptions({});
-    } catch (e) {
-      return { error: String(e) };
-    }
-  });
+  // Right after the worker starts, extension APIs can still be binding; retry briefly.
+  let opts = {};
+  for (let i = 0; i < 15; i++) {
+    opts = await sw.evaluate(async () => {
+      try {
+        return await chrome.sidePanel.getOptions({});
+      } catch (e) {
+        return { error: String(e) };
+      }
+    });
+    if (!opts.error) break;
+    await new Promise((r) => setTimeout(r, 200));
+  }
   check('Side Panel registered', opts.enabled === true && /index\.html/.test(opts.path ?? ''), JSON.stringify(opts));
   const behavior = await sw.evaluate(() => chrome.sidePanel.getPanelBehavior());
   check('Toolbar icon opens Side Panel', behavior.openPanelOnActionClick === true);

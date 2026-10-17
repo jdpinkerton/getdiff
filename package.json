@@ -3,18 +3,28 @@
   "private": true,
   "version": "0.1.0",
   "description": "Zero-Trust Algorithmic Auditor \u2014 100% client-side shadow-profile profiler and GDPR export visualizer.",
+  "homepage": "https://jdpinkerton.github.io/getdiff/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jdpinkerton/getdiff.git"
+  },
   "type": "module",
   "license": "MIT",
   "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "start": "node scripts/start.mjs",
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "prebuild": "node scripts/preflight.mjs",
+    "build": "tsc -b tsconfig.app.json tsconfig.node.json && vite build",
     "build:extension": "node scripts/build-extension.mjs",
-    "build:all": "npm run build && npm run build:extension",
+    "package": "node scripts/package.mjs",
+    "build:all": "npm run build && npm run build:extension && npm run package",
     "preview": "vite preview",
-    "typecheck": "tsc -b --noEmit",
-    "test:e2e": "node scripts/e2e-extension.mjs",
+    "typecheck": "tsc -b",
     "test": "vitest run",
-    "test:e2e:web": "node scripts/e2e-webapp.mjs"
+    "test:e2e": "node scripts/e2e-extension.mjs",
+    "test:e2e:web": "node scripts/e2e-webapp.mjs",
+    "verify": "node scripts/verify.mjs"
   },
   "dependencies": {
     "@mlc-ai/web-llm": "^0.2.86",
@@ -38,5 +48,8 @@
     "typescript": "^7.0.2",
     "vite": "^8.3.4",
     "vitest": "^5.0.5"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
   }
 }

@@ -9,3 +9,4 @@ dist-extension/
 exports/
 *.real.zip
 e2e-screenshots/
+release/
