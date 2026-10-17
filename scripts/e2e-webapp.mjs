@@ -5,6 +5,7 @@
 //   npm run build && npm run test:e2e:web
 import { preview } from 'vite';
 import { chromium } from 'playwright';
+import JSZip from 'jszip';
 import { existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -47,6 +48,14 @@ try {
 
   await page.goto('http://localhost:4178/');
   check('Simulation starts streaming on load', Boolean(await until(async () => /([1-9]\d*) impressions/.test(await text()))));
+
+  // ---- First-visit tour invite: shown once, remembered after dismissal
+  const invite = page.getByRole('dialog', { name: 'Take the tour' });
+  check('First visit shows the tour invite', await invite.isVisible());
+  await invite.getByRole('button', { name: /Explore on my own/ }).click();
+  await page.reload();
+  await page.waitForTimeout(1500);
+  check('Dismissed invite stays dismissed after reload', !(await invite.isVisible()));
 
   // ---- History Mode: one-click demo export through the parser worker
   await page.getByRole('button', { name: /History Mode/ }).click();
@@ -105,6 +114,43 @@ try {
   check('Airgap probe: exactly 3/3 channels blocked', probe?.[2] === '3', probe?.[0] ?? 'no result');
   const enforced = /Policy active/.test(await text());
   check('CSP reported active (meta tag + HTTP header)', enforced);
+
+  // ---- Guided tour via ?tour (fresh visitor: own context, empty storage)
+  {
+    const tctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const t = await tctx.newPage();
+    t.on('pageerror', (e) => pageErrors.push(`[tour] ${e.message}`));
+    const ttext = () => t.evaluate(() => document.body.innerText);
+    await t.goto('http://localhost:4178/?tour');
+    const card = t.getByRole('dialog', { name: /Guided tour, step/ });
+    const next = () => card.getByRole('button', { name: /^(Next|Finish)/ }).click();
+    const stepIs = (n) => until(async () => (await card.getAttribute('aria-label').catch(() => ''))?.includes(`step ${n} of 6`));
+
+    check('?tour starts the tour (no invite)', Boolean(await stepIs(1)) && !(await t.getByRole('dialog', { name: 'Take the tour' }).isVisible()));
+    await next();
+    await stepIs(2);
+    const hud = await until(() => t.evaluate(() => Boolean(document.querySelector('.getdiff-hud-host')?.shadowRoot?.textContent?.includes('getdiff'))));
+    check('Tour step 2 opens the extension HUD preview', Boolean(hud));
+    await next();
+    await stepIs(3);
+    check('Tour step 3 loads the demo export in History Mode', Boolean(await until(async () => /9 tags/.test(await ttext()), 10000)));
+    await next();
+    await stepIs(4);
+    check('Tour step 4 shows the Identity Diff', Boolean(await until(async () => /Jaccard Alignment/i.test(await ttext()))));
+    await next();
+    await stepIs(5);
+    check('Tour step 5 opens the Zero-Trust Inspector', await t.getByRole('button', { name: /Run Airgap Probe/ }).isVisible());
+    await next();
+    await stepIs(6);
+    const link = card.getByRole('link', { name: /Download the extension/ });
+    check('Tour ends with a working extension download', Boolean(await until(() => link.isVisible())));
+    const res = await t.request.get(new URL(await link.getAttribute('href'), t.url()).toString());
+    const zip = await JSZip.loadAsync(await res.body());
+    check('Served extension zip has manifest.json at its root', Boolean(zip.file('manifest.json')) && Boolean(zip.file('content/youtube.js')));
+    await next();
+    check('Finish closes the tour', !(await card.isVisible()));
+    await tctx.close();
+  }
 
   check('No request left localhost', external.length === 0, external.slice(0, 3).join(' '));
   check('No uncaught page errors', pageErrors.length === 0, pageErrors.slice(0, 3).join(' | '));

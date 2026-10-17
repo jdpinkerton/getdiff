@@ -13,6 +13,8 @@ const server = await preview({ preview: { port: 4179, strictPort: true }, logLev
 const browser = await chromium.launch(process.env.GETDIFF_CHROMIUM ? { executablePath: process.env.GETDIFF_CHROMIUM } : {});
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  // Keep the first-visit tour invite out of the README shots.
+  await page.addInitScript(() => localStorage.setItem('getdiff.tourSeen', '1'));
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('http://localhost:4179/');

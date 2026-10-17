@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Activity, ExternalLink, GitCompareArrows, History, Lock } from 'lucide-react';
+import { Activity, Compass, ExternalLink, GitCompareArrows, History, Lock } from 'lucide-react';
 import { db } from '@/shared/db';
 import { engineController } from '@/ai/engine';
-import { isSidePanelPage, useExtensionBridge, useProfilerStatus, useSimulation } from './hooks';
+import { isExtensionPage, isSidePanelPage, useExtensionBridge, useProfilerStatus, useSimulation } from './hooks';
 import { FeedStream } from './components/FeedStream';
 import { EngineSelector } from './components/EngineSelector';
 import { SimulationControls } from './components/SimulationControls';
@@ -13,6 +13,28 @@ import { HistoryView } from './components/HistoryView';
 import { IdentityDiffView } from './components/IdentityDiffView';
 import { ZeroTrustInspectorModal } from './components/ZeroTrustInspectorModal';
 import { HudPreviewModal } from './components/HudPreviewModal';
+import {
+  GuidedTour,
+  TourInvite,
+  buildTourSteps,
+  markTourSeen,
+  readTourSeen,
+  tourRequestedInUrl,
+  type TourStep,
+} from './components/GuidedTour';
+import { parseSampleArchiveData } from '@/parser/client';
+
+let demoExportLoading: Promise<void> | null = null;
+/** Make sure an archive with official interests exists (the tour's History/Diff steps need one). */
+function ensureDemoExport(): Promise<void> {
+  demoExportLoading ??= (async () => {
+    const any = await db.archives.filter((a) => a.inferredInterests.length > 0).count();
+    if (any === 0) await parseSampleArchiveData();
+  })().finally(() => {
+    demoExportLoading = null;
+  });
+  return demoExportLoading;
+}
 
 type Tab = 'live' | 'history' | 'diff';
 type LiveSubPane = 'profile' | 'stream' | 'controls';
@@ -152,6 +174,29 @@ export function App() {
   const sid = sim.sessionId ?? '';
   const sidePanel = isSidePanelPage();
 
+  // Guided tour: auto-starts with ?tour, otherwise a one-time invite for first
+  // visits to the hosted demo (never inside the extension's own pages).
+  const tourAllowed = !isExtensionPage();
+  const [tourOpen, setTourOpen] = useState(() => tourAllowed && tourRequestedInUrl());
+  const [inviteOpen, setInviteOpen] = useState(() => tourAllowed && !tourRequestedInUrl() && !readTourSeen());
+  const tourSteps = useMemo(() => buildTourSteps(ensureDemoExport), []);
+  const startTour = useCallback(() => {
+    setInviteOpen(false);
+    markTourSeen();
+    setTourOpen(true);
+  }, []);
+  const endTour = useCallback(() => {
+    setTourOpen(false);
+    setHudPreviewOpen(false);
+    setInspectorOpen(false);
+    markTourSeen();
+  }, []);
+  const showTourStep = useCallback((step: TourStep) => {
+    setTab(step.tab);
+    setHudPreviewOpen(Boolean(step.hudPreview));
+    setInspectorOpen(Boolean(step.inspector));
+  }, []);
+
   const eventCount = useLiveQuery(
     () => db.events.where('sessionId').equals(sid).count(),
     [sid],
@@ -199,6 +244,16 @@ export function App() {
           ))}
         </nav>
         <div className="flex items-center gap-2">
+          {tourAllowed && (
+            <button
+              type="button"
+              onClick={startTour}
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-sky-500/10 px-2.5 py-1 font-mono text-[11px] text-sky-300 ring-1 ring-sky-500/30 transition hover:bg-sky-500/20"
+              title="60-second guided tour"
+            >
+              <Compass className="size-3" /> Tour
+            </button>
+          )}
           {sidePanel && (
             <button
               type="button"
@@ -233,6 +288,17 @@ export function App() {
         <span>100% Client-Side Sousveillance · No accounts, no upload, no telemetry</span>
         <span className="hidden font-mono sm:inline">IndexedDB · JSZip Web Worker · WebLLM · Gemini Nano</span>
       </footer>
+
+      <GuidedTour steps={tourSteps} open={tourOpen} onClose={endTour} onShowStep={showTourStep} />
+      {inviteOpen && !tourOpen && (
+        <TourInvite
+          onStart={startTour}
+          onDismiss={() => {
+            setInviteOpen(false);
+            markTourSeen();
+          }}
+        />
+      )}
 
       <HudPreviewModal
         isOpen={hudPreviewOpen}

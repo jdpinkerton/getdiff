@@ -151,9 +151,48 @@
   - `npm run test:e2e:web`: 11 checks of History Mode, the parser worker (demo, downloaded `.zip`, Takeout JSON), Identity Diff and Zero-Trust Inspector against the production build with its CSP header. It also asserts that no request completes outside localhost.
 - [x] **CI:** `ci/github-actions-ci.yml` (copy to `.github/workflows/ci.yml` to enable; workflow files can't be written remotely) runs typecheck, unit tests, `build:all`, the smoke tests and both e2e suites. It uploads extension screenshots as an artifact. The same sequence passes in a fresh clone. It has not run on GitHub yet, because nothing has been pushed.
 
+### Easy Running for You and for Evaluators ✅ (2026-10-17, Claude)
+- [x] **One-command scripts** (plain Node, Windows-friendly):
+  - `npm run setup`: checks the Node version, then installs dependencies and Playwright Chromium (`-- --no-browsers` skips it) and builds everything.
+  - `npm start`: rebuilds only if sources changed, serves the production build with the real CSP header, opens the browser, and prints the tour link and extension folder.
+  - `npm run verify`: everything CI runs, with a PASS/FAIL table. `--quick` skips the browser suites. If Chromium isn't installed, those suites show as SKIP rather than failing.
+  - `npm run package`: zips the extension to `dist/getdiff-extension.zip` and `release/`. It runs as part of `build:all`.
+- [x] **Launchers:** `Start getdiff.cmd` (double-click on Windows) and `start-getdiff.sh`. On first run they set up without the test browser, then start.
+- [x] **Build no longer breaks on missing test tooling:**
+  - This is the issue behind the `tsconfig.app.json` exclusion added on 16 Oct: `node_modules` predated Vitest/Playwright, so `tsc -b` failed on `src/__tests__`.
+  - The exclusion stays, and tests are type-checked separately via `tsconfig.test.json` (`npm run typecheck`).
+  - `npm run build` only checks app code, and a `prebuild` preflight names any missing package and says to run `npm install`.
+- [x] **Guided tour** (`GuidedTour.tsx`):
+  - First visit to the hosted app shows an invite (remembered in localStorage).
+  - The header has a **Tour** button, and `?tour` starts the tour directly.
+  - Six steps drive the real UI: live profiler → extension HUD preview → demo GDPR export → Identity Diff → Zero-Trust Inspector → extension download.
+  - It never appears inside the extension.
+- [x] **Extension install without building:**
+  - `ExtensionInstall.tsx` offers the zip served from the same site, with four install steps and a copy button for `chrome://extensions`, which pages can't link to.
+  - It shows in Live Mode → Browser Extension and in the tour's last step.
+  - Under `npm run dev`, where no zip exists, it explains how to build one instead.
+- [x] **Hosting:**
+  - `base: './'` makes the build work at a root or sub-path, verified served from `/getdiff/`.
+  - `ci/github-pages-deploy.yml` deploys to Pages; copy it to `.github/workflows/` and set Pages source to GitHub Actions.
+  - `netlify.toml` and `.stackblitzrc` are included.
+  - Repo URLs point to `github.com/jdpinkerton/getdiff`. The demo links assume Pages at `jdpinkerton.github.io/getdiff/`.
+- [x] **Tests:**
+  - `test:e2e:web` now has 21 checks: invite shown once, `?tour` walks all 6 steps, and the served zip has `manifest.json` at its root.
+  - The extension suite's worker lookup was hardened against a startup race.
+  - `verify` passes in a fresh clone after `setup`.
+- **Not verified:** the `.cmd` launcher and `openBrowser` on real Windows (they were written for it but only run on Linux here), StackBlitz, and the Pages and Netlify deploys (they need the repo pushed).
+
 ---
 
 ## How to Run & Test All Phases
+
+### 0. Quickest
+```powershell
+npm.cmd run setup     # once
+npm.cmd start         # opens the app; add ?tour for the guided tour
+npm.cmd run verify    # every check, summary table
+```
+(Or double-click `Start getdiff.cmd`.)
 
 ### 1. Build Both Web App & Extension
 ```powershell

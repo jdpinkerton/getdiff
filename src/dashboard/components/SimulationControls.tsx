@@ -10,6 +10,7 @@ import {
 import { PERSONAS } from '@/simulation';
 import type { Speed, useSimulation } from '../hooks';
 import { Panel } from './ui';
+import { ExtensionInstallSteps } from './ExtensionInstall';
 
 type Sim = ReturnType<typeof useSimulation>;
 
@@ -168,17 +169,9 @@ export function SimulationControls({
                   Extension Not Detected
                 </div>
                 <p className="text-[11px] text-zinc-400 mb-2 leading-relaxed">
-                  To audit your real feeds, build and load the unpacked Manifest V3 extension in your browser:
+                  To audit your real feeds, install the browser extension (about a minute, no build needed):
                 </p>
-                <ol className="list-decimal list-inside space-y-1 font-mono text-[10px] text-zinc-400">
-                  <li>Run <code className="text-zinc-200">npm run build:extension</code></li>
-                  <li>Go to <code className="text-zinc-200">chrome://extensions</code></li>
-                  <li>Enable <strong>Developer mode</strong> & click <strong>Load unpacked</strong></li>
-                  <li>Select the <code className="text-zinc-200">dist-extension</code> directory</li>
-                </ol>
-                <p className="mt-2 text-[10px] text-zinc-500">
-                  Once loaded, refresh this tab and open TikTok or YouTube!
-                </p>
+                <ExtensionInstallSteps compact />
               </div>
             )}
           </div>

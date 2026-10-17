@@ -8,6 +8,16 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6)](#tech-stack)
 [![Chrome MV3 Extension](https://img.shields.io/badge/Extension-Manifest_V3-orange)](#manifest-v3-extension)
 
+## Try it
+
+| | |
+| --- | --- |
+| **60-second guided tour** | **[jdpinkerton.github.io/getdiff/?tour](https://jdpinkerton.github.io/getdiff/?tour)**: live profiler, extension preview, GDPR diff and network lock. Nothing to install; no data leaves your browser. |
+| **Live demo** | [jdpinkerton.github.io/getdiff](https://jdpinkerton.github.io/getdiff/) |
+| **Run the source in your browser** | [![Open in StackBlitz](https://developer.stackblitz.com/img/open_in_stackblitz.svg)](https://stackblitz.com/github/jdpinkerton/getdiff) |
+| **Install the extension** | Download `getdiff-extension.zip` from the demo (Live Mode → Browser Extension, or the tour's last step), unzip, then *Load unpacked* in `chrome://extensions`. [Details](#manifest-v3-extension) |
+| **Run it locally** | Windows: double-click **`Start getdiff.cmd`** · macOS/Linux: `./start-getdiff.sh` · or `npm run setup` then `npm start` ([details](#run-it-locally)) |
+
 ![getdiff dashboard: simulated feed telemetry streaming into a local shadow profile](docs/screenshots/dashboard.png)
 
 | In-page HUD on the feed | Native Chrome Side Panel |
@@ -43,6 +53,7 @@ Normally, this profiling happens inside an opaque algorithmic black box. **`getd
 
 Anyone visiting the web URL can experience `getdiff` without installing an extension or uploading personal archives:
 
+- **Guided Tour:** First-time visitors are offered a 60-second tour (also the **Tour** button in the header, or any link ending in `?tour`). It walks through each feature below and ends with a one-click extension download.
 - **Simulated Live Stream Mode:** In Live Mode, choose **"Simulated Demo"**, pick a synthetic persona (*Persona A: Burned-out Denver Tech Worker* or *Persona B: Gen-Z Manga & Fitness Enthusiast*) and watch the on-device engine deduce a shadow profile in real time (the demo starts streaming on load).
 - **Extension Preview:** In Live Mode, click **"Preview extension HUD"** to see the real in-page HUD (the same module the extension injects on TikTok, YouTube and Reddit) attached to a mock feed and driven by the simulated persona — no install required.
 - **One-Click Sample GDPR Archive:** In History Mode, click **"Load Demo TikTok Export"** to instantly test the Web Worker parser and unlock the full side-by-side **Identity Diff** view. To test drag-and-drop, click **"Download sample-tiktok-export.zip"** — the synthetic archive is generated in your browser, then drop it back onto the page.
@@ -100,37 +111,49 @@ You never have to leave the feed to see what it is inferring:
 
 ---
 
-## Getting Started
+## Run It Locally
 
-### 1. Install & Run Web Dashboard
+Needs [Node.js](https://nodejs.org) 20.19+ or 22.12+ (the current LTS is fine).
+
+**Easiest:** double-click **`Start getdiff.cmd`** (Windows) or run `./start-getdiff.sh` (macOS/Linux). The first run installs and builds, which takes a few minutes; after that it opens the app in your browser.
+
+**From a terminal:**
+
 ```powershell
-# Clone the repository
-git clone https://github.com/your-username/getdiff.git
+git clone https://github.com/jdpinkerton/getdiff.git
 cd getdiff
-
-# Install dependencies
-npm install
-
-# Start local dev server
-npm run dev
+npm run setup     # install dependencies + test browser, build web app & extension
+npm start         # serve the production build (with the real CSP header) and open it
 ```
-Open `http://localhost:5173` in Chrome, Brave, or Edge.
 
-### 2. Build Web App & Extension Bundles
-```powershell
-# Build both web app and extension simultaneously
-npm run build:all
-```
-- Web App bundle: `dist/`
-- Manifest V3 Extension bundle: `dist-extension/`
+| Command | What it does |
+| --- | --- |
+| `npm start` | Rebuilds only if sources changed, serves the production build with the Zero-Trust CSP header, opens your browser, and prints the tour link and the extension folder. `--no-open` / `--port 5000` are optional. |
+| `npm run dev` | Hot-reloading dev server for editing code (`http://localhost:5173`). |
+| `npm run verify` | Everything CI checks, with a pass/fail table: typecheck, unit tests, builds, smoke tests, both browser suites. `--quick` skips the browser suites. |
+| `npm run build:all` | Builds `dist/` (web app), `dist-extension/` (unpacked extension) and the extension zip (`dist/getdiff-extension.zip`, `release/getdiff-extension-v*.zip`). |
+| `npm run setup -- --no-browsers` | Setup without the ~150 MB Playwright Chromium (only the browser test suites need it). |
 
-### 3. Load the Browser Extension (Optional for Live Feed Auditing)
-1. Open Chrome/Brave/Edge and navigate to `chrome://extensions`.
-2. Toggle on **Developer mode** (top right corner).
-3. Click **Load unpacked** (top left).
-4. Select the `dist-extension` directory inside the repository.
-5. Open [TikTok](https://www.tiktok.com), [YouTube](https://www.youtube.com) (including Shorts), or [Reddit](https://www.reddit.com) and browse normally. The `-+ getdiff` pill appears in the bottom-right corner.
-6. Click the extension's toolbar icon to dock the full dashboard in Chrome's Side Panel. (Optional: the `localhost:5173` dashboard also receives the feed when its Feed Telemetry Source is set to **"Browser Extension"**.)
+`npm run build` checks your install first and tells you plainly if something is missing (e.g. after pulling new dependencies, run `npm install`).
+
+### Load the Browser Extension
+
+1. Get the extension: `dist-extension/` after a build, or unzip `getdiff-extension.zip` (from the app or `release/`).
+2. Open `chrome://extensions` in Chrome, Edge or Brave and turn on **Developer mode**.
+3. Click **Load unpacked** and select the folder.
+4. Open [TikTok](https://www.tiktok.com), [YouTube](https://www.youtube.com) (including Shorts) or [Reddit](https://www.reddit.com) and browse normally. The `-+ getdiff` pill appears in the bottom-right corner.
+5. Click the extension's toolbar icon to dock the full dashboard in Chrome's Side Panel. (Optional: the local dashboard also receives the feed when its Feed Telemetry Source is set to **"Browser Extension"**.)
+
+---
+
+## Hosting the Demo
+
+The build is static and uses relative paths, so `dist/` works at a domain root or under a sub-path.
+
+- **GitHub Pages:** copy `ci/github-pages-deploy.yml` to `.github/workflows/pages.yml` and set *Settings → Pages → Source* to **GitHub Actions**. Every push to `main` then publishes to `https://<user>.github.io/getdiff/`. Pages can't send custom headers, so the CSP arrives only as a `<meta>` tag there. That covers the page but not its Web Workers, and the Zero-Trust Inspector says so.
+- **Netlify / Cloudflare Pages:** import the repo. `netlify.toml` configures Netlify; on Cloudflare set the build command to `npm run build:all` and the output folder to `dist`. Both serve `dist/_headers`, so the full policy, workers included, is enforced.
+
+Either way the extension zip ships inside `dist/`, so visitors can install the extension straight from the demo.
 
 ## Testing
 
@@ -140,12 +163,13 @@ npm.cmd test                          # 36 unit tests (parsers, scoring engine, 
 npm.cmd run build:all
 npx.cmd playwright install chromium   # once
 npm.cmd run test:e2e                  # 28 extension checks in a real browser
-npm.cmd run test:e2e:web              # 11 web-app checks: History Mode, Identity Diff, Zero-Trust Inspector
+npm.cmd run test:e2e:web              # 21 web-app checks: History Mode, Identity Diff, Zero-Trust Inspector, guided tour
+npm.cmd run verify                    # or: all of the above in one go, with a summary table
 ```
 
 - **Unit tests** cover both TikTok export layouts (the older `Activity → Video Browsing History` and the newer `Your Activity → Watch History` with a `|`-separated `AdInterestCategories` string), Google Takeout ad detection, the deterministic scorer's invariants (dislikes suppress, no NaN confidences, determinism) and the Identity Diff's matching and alignment maths.
 - **`test:e2e`** loads the built extension into headless Chromium and serves synthetic TikTok, YouTube (home, search, Shorts) and Reddit pages via request interception — no network, no accounts. The fixture markup mirrors each site's real structure as audited in October 2026, so it checks the actual scrapers as well as the HUD → background → Side Panel pipeline (history replay, de-duplication, Reset propagation, cross-tab sync, service-worker restarts).
-- **`test:e2e:web`** serves the production build with the production CSP header and drives the parser Web Worker (demo export, the downloadable `.zip`, a Google Takeout file), the Identity Diff and the Airgap Probe, and fails if any request completes outside `localhost`.
+- **`test:e2e:web`** serves the production build with the production CSP header and drives the parser Web Worker (demo export, the downloadable `.zip`, a Google Takeout file), the Identity Diff, the Airgap Probe and every step of the guided tour (including the extension zip download), and fails if any request completes outside `localhost`.
 - **CI:** `ci/github-actions-ci.yml` runs all of the above on every push and pull request. Copy it to `.github/workflows/ci.yml` to enable it.
 
 What it can't cover: the browser's own Side Panel chrome (headless has none, so the panel page is tested as a narrow tab), `sidePanel.open()` from the HUD button (needs a real click), and future markup changes on the live sites. When a platform redesigns, update the selectors in `src/extension/content/` and the matching fixture in `scripts/e2e-fixtures.mjs`.
@@ -159,10 +183,17 @@ getdiff/
 ├── AGENTS.md / CLAUDE.md     # Universal context and Zero-Trust rules for AI coding agents
 ├── PROGRESS.md               # Milestone tracking and live build verification guide
 ├── LICENSE                   # MIT
+├── Start getdiff.cmd         # Windows double-click launcher (setup on first run, then npm start)
+├── start-getdiff.sh          # macOS / Linux launcher
+├── netlify.toml / .stackblitzrc  # One-click hosting / in-browser dev environment
 ├── vite.config.ts            # Web build + Zero-Trust Content-Security-Policy (meta tag, headers, dist/_headers)
 ├── vitest.config.ts          # Unit tests (src/__tests__/)
 ├── ci/github-actions-ci.yml  # CI workflow (copy to .github/workflows/ to enable): typecheck, unit, build, smoke, both e2e suites
+├── ci/github-pages-deploy.yml # GitHub Pages deployment (copy to .github/workflows/ to enable)
 ├── scripts/
+│   ├── setup.mjs / start.mjs / verify.mjs  # npm run setup · npm start · npm run verify
+│   ├── package.mjs           # Zips the built extension (served by the app + release/)
+│   ├── preflight.mjs         # Friendly dependency/Node check before every build
 │   ├── build-extension.mjs   # Independent standalone IIFE bundler for Manifest V3 content scripts
 │   ├── e2e-extension.mjs     # Playwright end-to-end test of the built extension (npm run test:e2e)
 │   ├── e2e-fixtures.mjs      # Synthetic TikTok / YouTube / Reddit pages mirroring real markup

@@ -77,6 +77,9 @@ function zeroTrustCsp(): Plugin {
 }
 
 export default defineConfig({
+  // Relative asset URLs: the same build works at a domain root, under a
+  // sub-path (GitHub Pages: /getdiff/), and inside the extension.
+  base: './',
   plugins: [zeroTrustCsp(), react(), tailwindcss()],
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
