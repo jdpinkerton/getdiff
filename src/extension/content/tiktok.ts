@@ -1,5 +1,5 @@
 import type { Interaction } from '@/shared/types';
-import { DOMFeedObserver, TelemetryEmitter, cleanText, hashtagsFrom, type FeedItemExtractor } from './observer';
+import { DOMFeedObserver, cleanText, runContentScript, hashtagsFrom, type FeedItemExtractor } from './observer';
 
 /*
  * TikTok markup (audited against live tiktok.com/foryou, Oct 2026):
@@ -59,6 +59,4 @@ const TIKTOK_EXTRACTOR: FeedItemExtractor = {
   },
 };
 
-const emitter = new TelemetryEmitter();
-emitter.start();
-new DOMFeedObserver(TIKTOK_EXTRACTOR, emitter).start();
+runContentScript((emitter) => [new DOMFeedObserver(TIKTOK_EXTRACTOR, emitter)]);

@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "getdiff · Zero-Trust Algorithmic Auditor",
+  "name": "getdiff \u00b7 Zero-Trust Algorithmic Auditor",
   "version": "0.1.0",
   "description": "100% client-side sousveillance: audits what TikTok, YouTube, and Reddit algorithms infer about you in real time.",
   "permissions": [
     "storage",
     "tabs",
-    "sidePanel"
+    "sidePanel",
+    "contextMenus"
   ],
   "host_permissions": [
     "*://*.tiktok.com/*",
@@ -27,27 +28,44 @@
   },
   "content_scripts": [
     {
-      "matches": ["*://*.tiktok.com/*"],
-      "js": ["content/tiktok.js"],
+      "matches": [
+        "*://*.tiktok.com/*"
+      ],
+      "js": [
+        "content/tiktok.js"
+      ],
       "run_at": "document_idle"
     },
     {
-      "matches": ["*://*.youtube.com/*"],
-      "js": ["content/youtube.js"],
+      "matches": [
+        "*://*.youtube.com/*"
+      ],
+      "js": [
+        "content/youtube.js"
+      ],
       "run_at": "document_idle"
     },
     {
-      "matches": ["*://*.reddit.com/*"],
-      "js": ["content/reddit.js"],
+      "matches": [
+        "*://*.reddit.com/*"
+      ],
+      "js": [
+        "content/reddit.js"
+      ],
       "run_at": "document_idle"
     },
     {
-      "matches": ["http://localhost/*", "http://127.0.0.1/*"],
-      "js": ["content/bridge.js"],
+      "matches": [
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": [
+        "content/bridge.js"
+      ],
       "run_at": "document_idle"
     }
   ],
   "action": {
-    "default_title": "Open getdiff Auditor Side Panel"
+    "default_title": "getdiff: click for the side panel, right-click to pause or turn off"
   }
 }

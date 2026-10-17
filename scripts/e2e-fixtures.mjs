@@ -100,11 +100,29 @@ const tiktokArticle = (it, i) => `
     </div>
     <section>
       <a data-e2e="video-author-avatar" href="/@${it.handle}"></a>
-      <div role="button" data-e2e="like-icon" aria-pressed="${it.liked ? 'true' : 'false'}" aria-label="Like video"></div>
+      <div role="button" data-e2e="like-icon" aria-pressed="${it.liked ? 'true' : 'false'}" aria-label="Like video" style="display:inline-block;width:40px;height:40px;border-radius:50%;background:#333;cursor:pointer"></div>
       <div role="button" data-e2e="favorite-icon" aria-pressed="${it.saved ? 'true' : 'false'}"></div>
     </section>
   </article>`;
-export const TIKTOK_HTML = page('TikTok - Make Your Day', TIKTOK_ITEMS.map(tiktokArticle).join(''));
+// Like buttons behave like TikTok's: optimistic toggle on click, then a
+// "server confirmation" a moment later. window.__likeLog records every state
+// change so the test can prove nothing (e.g. the extension) flips it back.
+const TIKTOK_LIKE_SCRIPT = `<script>
+  window.__likeLog = [];
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-e2e="like-icon"]');
+    if (!btn) return;
+    const next = btn.getAttribute('aria-pressed') !== 'true';
+    btn.setAttribute('aria-pressed', String(next));
+    window.__likeLog.push({ t: Date.now(), pressed: next, by: 'user-click' });
+    setTimeout(() => window.__likeLog.push({ t: Date.now(), pressed: btn.getAttribute('aria-pressed') === 'true', by: 'server-confirm' }), 1500);
+  });
+  new MutationObserver((ms) => {
+    for (const m of ms) if (m.attributeName === 'aria-pressed' && m.target.matches('[data-e2e="like-icon"]'))
+      window.__likeLog.push({ t: Date.now(), pressed: m.target.getAttribute('aria-pressed') === 'true', by: 'mutation' });
+  }).observe(document.body, { attributes: true, subtree: true, attributeFilter: ['aria-pressed'] });
+</script>`;
+export const TIKTOK_HTML = page('TikTok - Make Your Day', TIKTOK_ITEMS.map(tiktokArticle).join('') + TIKTOK_LIKE_SCRIPT);
 
 // ---- Reddit (shreddit) -------------------------------------------------------
 export const REDDIT_ITEMS = [

@@ -1,4 +1,14 @@
 import type { FeedEvent } from '@/shared/types';
+import {
+  AUDITED_SITES,
+  isAuditing,
+  loadSettings,
+  onSettingsChanged,
+  setSiteEnabled,
+  siteOf,
+  updateSettings,
+  type ExtensionSettings,
+} from '@/shared/extensionSettings';
 import type {
   ExtensionFeedMessage,
   ExtensionHistorySyncMessage,
@@ -90,7 +100,12 @@ chrome.runtime.onMessage.addListener(
     sendResponse: (response?: unknown) => void,
   ) => {
     if (message.type === 'GETDIFF_FEED_TELEMETRY') {
-      void ready.then(() => handleFeedTelemetry(message)).then(() => sendResponse({ received: true }));
+      // Defence in depth: content scripts stop sending when turned off, but a
+      // message already in flight from a site the user just turned off is dropped.
+      const site = sender.tab?.url ? siteOf(sender.tab.url) : null;
+      void loadSettings()
+        .then((s) => (site && !isAuditing(s, site) ? undefined : ready.then(() => handleFeedTelemetry(message))))
+        .then(() => sendResponse({ received: true }));
       return true;
     }
 
@@ -216,3 +231,84 @@ async function relayToLocalhostTabs(message: ExtensionMessage) {
     // Suppress tab query errors
   }
 }
+
+
+// ── On/off controls: toolbar-icon right-click menu + per-tab "OFF" badge ──
+
+const MENU = {
+  pauseAll: 'getdiff-pause-all',
+  site: 'getdiff-site',
+  overlay: 'getdiff-overlay',
+  resetLayout: 'getdiff-reset-layout',
+  howToRemove: 'getdiff-how-to-remove',
+} as const;
+
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus?.removeAll(() => {
+    chrome.contextMenus.create({ id: MENU.pauseAll, title: 'Pause getdiff everywhere', type: 'checkbox', contexts: ['action'] });
+    chrome.contextMenus.create({ id: MENU.site, title: 'Audit this site', type: 'checkbox', contexts: ['action'], enabled: false });
+    chrome.contextMenus.create({ id: MENU.overlay, title: 'Show in-page overlay', type: 'checkbox', contexts: ['action'], checked: true });
+    chrome.contextMenus.create({ id: MENU.resetLayout, title: 'Reset overlay position & size', contexts: ['action'] });
+    chrome.contextMenus.create({ id: MENU.howToRemove, title: 'How to turn getdiff off completely…', contexts: ['action'] });
+    void refreshControls();
+  });
+});
+
+chrome.contextMenus?.onClicked.addListener((info, tab) => {
+  const site = tab?.url ? siteOf(tab.url) : null;
+  if (info.menuItemId === MENU.pauseAll) void updateSettings({ pausedEverywhere: Boolean(info.checked) });
+  else if (info.menuItemId === MENU.site && site) void setSiteEnabled(site, Boolean(info.checked));
+  else if (info.menuItemId === MENU.overlay) void updateSettings({ overlayHidden: !info.checked });
+  else if (info.menuItemId === MENU.resetLayout) void updateSettings({ hudPos: null, hudSize: null });
+  else if (info.menuItemId === MENU.howToRemove) void chrome.tabs.create({ url: chrome.runtime.getURL('index.html?mode=full&help=off') });
+});
+
+async function activeTab(): Promise<chrome.tabs.Tab | undefined> {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  return tab;
+}
+
+/** Sync the toolbar menu's checkmarks and every tab's OFF badge with the settings. */
+async function refreshControls(settings?: ExtensionSettings): Promise<void> {
+  const s = settings ?? (await loadSettings());
+  const tab = await activeTab().catch(() => undefined);
+  const site = tab?.url ? siteOf(tab.url) : null;
+  const audited = Boolean(site && AUDITED_SITES.includes(site));
+  try {
+    chrome.contextMenus?.update(MENU.pauseAll, { checked: s.pausedEverywhere });
+    chrome.contextMenus?.update(MENU.site, {
+      enabled: audited && !s.pausedEverywhere,
+      checked: audited && !s.disabledSites.includes(site!),
+      title: audited ? `Audit ${site}` : 'Audit this site (TikTok, YouTube, Reddit only)',
+    });
+    chrome.contextMenus?.update(MENU.overlay, { checked: !s.overlayHidden });
+  } catch {
+    /* menus not created yet */
+  }
+  const tabs = await chrome.tabs.query({}).catch(() => [] as chrome.tabs.Tab[]);
+  for (const t of tabs) {
+    if (!t.id || !t.url) continue;
+    const tSite = siteOf(t.url);
+    const off = s.pausedEverywhere || (AUDITED_SITES.includes(tSite) && s.disabledSites.includes(tSite));
+    try {
+      if (off) {
+        await chrome.action.setBadgeText({ tabId: t.id, text: 'OFF' });
+        await chrome.action.setBadgeBackgroundColor({ tabId: t.id, color: '#52525b' });
+      } else {
+        // null clears the per-tab override so the global capture count shows again.
+        await chrome.action.setBadgeText({ tabId: t.id, text: null as unknown as string });
+        await chrome.action.setBadgeBackgroundColor({ tabId: t.id, color: null as unknown as string });
+      }
+    } catch {
+      /* tab closed meanwhile */
+    }
+  }
+}
+
+onSettingsChanged((s) => void refreshControls(s));
+chrome.tabs.onActivated.addListener(() => void refreshControls());
+chrome.tabs.onUpdated.addListener((_id, info) => {
+  if (info.url || info.status === 'complete') void refreshControls();
+});
+chrome.windows?.onFocusChanged.addListener(() => void refreshControls());
+void refreshControls();

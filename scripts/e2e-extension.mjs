@@ -51,7 +51,7 @@ const ctx = await chromium.launchPersistentContext(userDataDir, {
 });
 const pageErrors = [];
 const watch = (p, label) => p.on('pageerror', (e) => pageErrors.push(`[${label}] ${e.message}`));
-const html = (body, headers = {}) => ({ status: 200, contentType: 'text/html', body, headers });
+const html = (body, headers = {}) => ({ status: 200, contentType: 'text/html; charset=utf-8', body, headers });
 // youtube.com enforces Trusted Types (verified Oct 2026); the mock does too, so
 // any innerHTML string assignment in the content scripts fails here as it would there.
 const YT_CSP = { 'content-security-policy': "require-trusted-types-for 'script'" };
@@ -333,6 +333,24 @@ try {
       evs[0]?.interaction === 'like' && evs[1]?.sponsored === true && evs[2]?.interaction === 'save' && evs[3]?.interaction === 'none',
       evs.map((e) => `${e.interaction}${e.sponsored ? '+ad' : ''}`).join(' '),
     );
+    // Regression guard for "likes get undone": getdiff only reads the page, so a
+    // like must stay liked while the overlay is live and the feed is observed.
+    await p.evaluate(() => window.scrollTo(0, 0));
+    await p.screenshot();
+    const likeBtn = p.locator('[data-e2e="like-icon"]').nth(3);
+    await likeBtn.scrollIntoViewIfNeeded();
+    await likeBtn.click();
+    for (let i = 0; i < 8; i++) {
+      await p.waitForTimeout(500);
+      await p.screenshot();
+    }
+    const log = await p.evaluate(() => window.__likeLog);
+    const flips = log.filter((l) => l.by === 'mutation');
+    check(
+      'TikTok: a like stays liked with getdiff running (no script touches the button)',
+      (await likeBtn.getAttribute('aria-pressed')) === 'true' && flips.length === 1 && log.some((l) => l.by === 'server-confirm' && l.pressed),
+      JSON.stringify(log.map((l) => `${l.by}:${l.pressed}`)),
+    );
     await p.close();
   }
   {
@@ -351,6 +369,138 @@ try {
     await p.close();
   }
   activeFeed = feed;
+
+
+  // ---- 7b. User controls: right-click menu, drag, resize, close (×) → off / hide / pause
+  {
+    const settings = async () =>
+      (await getSw()).evaluate(async () => (await chrome.storage.local.get('getdiff.settings'))['getdiff.settings'] ?? {});
+    const setSettings = async (patch) =>
+      (await getSw()).evaluate(async (p) => {
+        const cur = (await chrome.storage.local.get('getdiff.settings'))['getdiff.settings'] ?? {};
+        await chrome.storage.local.set({ 'getdiff.settings': { ...cur, ...p } });
+      }, patch);
+    const hudMounted = () => feed.evaluate(() => Boolean(document.getElementById('getdiff-hud-host')));
+    const shadowEval = (fn, arg) => feed.evaluate(({ src, arg }) => new Function('root', 'arg', src)(document.getElementById('getdiff-hud-host')?.shadowRoot, arg), { src: fn, arg });
+    const menuLabels = () => shadowEval("return [...(root?.querySelectorAll('.gd-menu-item') ?? [])].map((b) => b.textContent.trim())");
+    const clickMenu = (label) => shadowEval("[...root.querySelectorAll('.gd-menu-item')].find((b) => b.textContent.includes(arg)).click()", label);
+    const hostBox = async () => feed.locator('#getdiff-hud-host').boundingBox();
+    const ytTabId = async () => (await getSw()).evaluate(async () => (await chrome.tabs.query({ url: 'https://www.youtube.com/*' }))[0]?.id);
+    const badge = async () => (await getSw()).evaluate((tabId) => chrome.action.getBadgeText({ tabId }), await ytTabId());
+
+    await feed.bringToFront();
+    activeFeed = feed;
+    if (await shadowEval("return Boolean(root.getElementById('gd-minimize'))")) await hudClick(feed, 'gd-minimize');
+    await feed.waitForTimeout(200);
+
+    // Right-click menu on the pill
+    let box = await hostBox();
+    await feed.mouse.click(box.x + 40, box.y + box.height / 2, { button: 'right' });
+    await feed.waitForTimeout(200);
+    const labels = await menuLabels();
+    check(
+      'Right-click on the pill opens the getdiff menu',
+      ['Expand overlay', 'Open side panel', 'Turn off on youtube.com', 'Pause getdiff everywhere', 'Reset position & size'].every((l) => labels.some((x) => x.startsWith(l))),
+      labels.join(' | '),
+    );
+    await feed.keyboard.press('Escape');
+    await feed.waitForTimeout(150);
+    check('Escape closes the menu', (await menuLabels()).length === 0);
+
+    // Drag the pill; the position persists across reloads
+    box = await hostBox();
+    await feed.mouse.move(box.x + 40, box.y + box.height / 2);
+    await feed.mouse.down();
+    await feed.mouse.move(box.x - 260, box.y - 300, { steps: 8 });
+    await feed.mouse.up();
+    await feed.waitForTimeout(300);
+    const moved = await hostBox();
+    const stillCollapsed = await shadowEval("return Boolean(root.getElementById('gd-expand-btn'))");
+    check('Dragging the pill moves it (and a drag is not a click)', moved.x < box.x - 200 && moved.y < box.y - 250 && stillCollapsed, `${Math.round(box.x)},${Math.round(box.y)} → ${Math.round(moved.x)},${Math.round(moved.y)}`);
+    check('Dragged position is saved', Boolean(await until(async () => (await settings()).hudPos)));
+    await feed.reload();
+    await feed.waitForTimeout(1200);
+    await feed.screenshot();
+    const afterReload = await until(async () => {
+      const b = await hostBox().catch(() => null);
+      return b && Math.abs(b.x - moved.x) < 3 && Math.abs(b.y - moved.y) < 3 ? b : null;
+    });
+    check('Position is restored after a reload', Boolean(afterReload));
+
+    // Expand, then resize the card from its corner; the size persists
+    await hudClick(feed, 'gd-expand-btn');
+    await feed.waitForTimeout(300);
+    const card = await feed.evaluate(() => {
+      const r = document.getElementById('getdiff-hud-host').shadowRoot.getElementById('gd-card').getBoundingClientRect();
+      return { x: r.x, y: r.y, w: r.width, h: r.height };
+    });
+    await feed.mouse.move(card.x + card.w - 3, card.y + card.h - 3);
+    await feed.mouse.down();
+    await feed.mouse.move(card.x + card.w + 120, card.y + card.h + 60, { steps: 6 });
+    await feed.mouse.up();
+    const resized = await until(async () => {
+      const sz = (await settings()).hudSize;
+      return sz && sz.width > card.w + 60 ? sz : null;
+    });
+    check('Expanded card resizes from its corner and the size is saved', Boolean(resized), JSON.stringify(resized ?? (await settings()).hudSize));
+    await shot(feed, '7-hud-moved-resized');
+
+    // × → Turn off on this site: overlay gone, nothing tracked, toolbar badge OFF, Undo restores
+    await hudClick(feed, 'gd-close-btn');
+    await feed.waitForTimeout(150);
+    const closeLabels = await menuLabels();
+    check('× offers hide / turn off for this site / pause everywhere', closeLabels.length === 3 && closeLabels.some((l) => l.startsWith('Turn off on youtube.com')), closeLabels.join(' | '));
+    await clickMenu('Turn off on youtube.com');
+    check('Turn off on site removes the overlay', Boolean(await until(async () => !(await hudMounted()))));
+    check('…records the site as off', ((await settings()).disabledSites ?? []).includes('youtube.com'));
+    check('…shows OFF on the toolbar icon for that tab', Boolean(await until(async () => (await badge()) === 'OFF')), `badge="${await badge()}"`);
+    const toast = await feed.evaluate(() => document.getElementById('getdiff-toast-host')?.shadowRoot?.textContent ?? '');
+    check('…and a toast explains how to turn it back on, with Undo', /off on youtube\.com/.test(toast) && /Undo/.test(toast));
+    const beforeOff = await stored();
+    await scrollItems(feed, 2);
+    await feed.waitForTimeout(800);
+    check('While off, scrolling records nothing', (await stored()) === beforeOff, `stored ${beforeOff} → ${await stored()}`);
+    await feed.evaluate(() => document.getElementById('getdiff-toast-host').shadowRoot.getElementById('undo').click());
+    check('Undo brings the overlay back', Boolean(await until(hudMounted)));
+    await feed.waitForTimeout(400);
+    await scrollItems(feed, 1);
+    check('…and tracking resumes', Boolean(await until(async () => (await stored()) > beforeOff)));
+    check('…and the OFF badge clears', Boolean(await until(async () => (await badge()) !== 'OFF')));
+
+    // × → Hide overlay: overlay gone, auditing continues
+    await hudClick(feed, 'gd-close-btn');
+    await feed.waitForTimeout(150);
+    await clickMenu('Hide overlay');
+    check('Hide overlay removes it', Boolean(await until(async () => !(await hudMounted()))));
+    const beforeHidden = await stored();
+    await scrollItems(feed, 1);
+    check('…while auditing continues', Boolean(await until(async () => (await stored()) > beforeHidden)));
+    await setSettings({ overlayHidden: false });
+    check('Showing it again (toolbar menu / side panel) restores it', Boolean(await until(hudMounted)));
+
+    // Pause everywhere (toolbar icon right-click / side panel) → overlay gone on every site
+    await setSettings({ pausedEverywhere: true });
+    check('Pause everywhere removes the overlay', Boolean(await until(async () => !(await hudMounted()))));
+    await setSettings({ pausedEverywhere: false, hudPos: null, hudSize: null });
+    check('Resume brings it back (layout reset to the corner)', Boolean(await until(hudMounted)));
+
+    // Side panel: status bar + right-click menu drive the same settings
+    await panel.bringToFront();
+    await panel.reload();
+    await panel.waitForTimeout(1500);
+    const status = await panel.getByRole('button', { name: /getdiff on\/off|^On|Auditing|Paused/ }).first().textContent().catch(() => '');
+    await panel.mouse.click(200, 600, { button: 'right' });
+    const pmenu = panel.getByRole('menu', { name: 'getdiff controls' });
+    check('Side panel: right-click opens the on/off menu', await pmenu.isVisible(), `status "${status?.trim()}"`);
+    await pmenu.getByRole('menuitem', { name: /Pause getdiff everywhere/ }).click();
+    check('Side panel menu pauses getdiff', Boolean(await until(async () => (await settings()).pausedEverywhere === true)));
+    check('…and its status bar says so', Boolean(await until(async () => /Paused everywhere/.test(await panel.evaluate(() => document.body.innerText)))));
+    await panel.mouse.click(200, 600, { button: 'right' });
+    await pmenu.getByRole('menuitem', { name: /Resume getdiff/ }).click();
+    check('Side panel menu resumes getdiff', Boolean(await until(async () => (await settings()).pausedEverywhere === false)));
+    check('Side panel has a close button', await panel.getByRole('button', { name: 'Close the side panel' }).isVisible());
+    await feed.bringToFront();
+  }
 
   // ---- 8. Full-tab dashboard
   const full = await ctx.newPage();

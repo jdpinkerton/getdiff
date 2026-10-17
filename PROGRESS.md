@@ -182,6 +182,36 @@
   - `verify` passes in a fresh clone after `setup`.
 - **Not verified:** the `.cmd` launcher and `openBrowser` on real Windows (they were written for it but only run on Linux here), StackBlitz, and the Pages and Netlify deploys (they need the repo pushed).
 
+### Overlay Controls: Close, Turn Off, Move, Resize, Right-Click ✅ (2026-10-17, Claude)
+- [x] **Reported:** "the pill is always there, even with PowerShell closed". The extension lives in Chrome, separate from `npm start`, and had no off switch.
+- [x] **On/off model** (`src/shared/extensionSettings.ts`, kept in `chrome.storage` so every context agrees):
+  - *Hide overlay*: auditing continues.
+  - *Turn off on a site*: trackers are stopped, every listener they added is removed, and the overlay is removed.
+  - *Pause everywhere*.
+  - The background also drops in-flight telemetry from switched-off sites.
+- [x] **Overlay (`hud.ts`):**
+  - **×** on the pill and the card opens Hide / Turn off on {site} / Pause. Each shows a toast with Undo and says where to turn it back on.
+  - Right-click menu.
+  - Drag the pill or the card header.
+  - Native corner resize of the card.
+  - Position and size persist, and are clamped on screen.
+  - Rendering now patches live regions instead of rebuilding, so drags, resizes, scroll and menus survive live updates.
+- [x] **Toolbar icon:**
+  - Right-click menu: Pause everywhere, Audit {site}, Show in-page overlay, Reset overlay position & size, and How to turn getdiff off completely…
+  - Per-tab **OFF** badge.
+- [x] **Side Panel:**
+  - Status bar ("Auditing tiktok.com" / "Off on tiktok.com" / "Paused everywhere") with the same controls.
+  - Right-click anywhere opens them; the native menu is kept for text fields and selections.
+  - **×** closes the panel (`sidePanel.close()` on Chrome 141+, else `window.close()`).
+  - "Turning getdiff off" help dialog.
+- [x] **"Likes get undone on TikTok"** (reported, not reproduced; I can't sign in to TikTok):
+  - getdiff never clicks, dispatches events, cancels input or touches the page's network.
+  - Its listeners are passive and read-only.
+  - New e2e guard: a like on the TikTok fixture must stay liked with the overlay live and the feed observed. It does, with exactly one state change.
+  - To confirm on the real site: turn getdiff off on tiktok.com and like again. If likes still revert, TikTok is rejecting them server-side.
+- [x] **Tests:** extension e2e now has 54 checks, covering menus, drag/resize persistence, per-site off (nothing recorded, OFF badge, Undo), hide, pause, Side Panel controls and the like guard. `verify` is all green.
+- **Not verifiable headless:** the toolbar icon's right-click menu (no browser chrome) and closing the real Side Panel.
+
 ---
 
 ## How to Run & Test All Phases

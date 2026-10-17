@@ -2,7 +2,7 @@ import type { Interaction } from '@/shared/types';
 import {
   ActiveItemTracker,
   DOMFeedObserver,
-  TelemetryEmitter,
+  runContentScript,
   cleanText,
   hashtagsFrom,
   type ActiveItemSource,
@@ -189,7 +189,4 @@ const YOUTUBE_ACTIVE: ActiveItemSource = {
   },
 };
 
-const emitter = new TelemetryEmitter();
-emitter.start();
-new DOMFeedObserver(YOUTUBE_EXTRACTOR, emitter).start();
-new ActiveItemTracker(YOUTUBE_ACTIVE, emitter).start();
+runContentScript((emitter) => [new DOMFeedObserver(YOUTUBE_EXTRACTOR, emitter), new ActiveItemTracker(YOUTUBE_ACTIVE, emitter)]);

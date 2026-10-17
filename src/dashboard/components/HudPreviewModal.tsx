@@ -58,6 +58,7 @@ export function HudPreviewModal({
         openSidePanel: () => actionsRef.current.onClose(),
         openDashboard: () => actionsRef.current.onClose(),
         reset: () => actionsRef.current.onReset(),
+        close: () => actionsRef.current.onClose(),
       },
     });
     hud.mount();
@@ -129,8 +130,7 @@ export function HudPreviewModal({
 
         <div className="border-b border-zinc-800 bg-zinc-900/60 px-4 py-2 text-[11px] leading-snug text-zinc-400">
           <span className="font-semibold text-zinc-200">Extension preview.</span> This is the real in-page HUD the
-          extension injects on TikTok, YouTube and Reddit, fed here by the simulated persona. Click the pill or its
-          tabs; <span className="font-mono text-green-300">◧ Side Panel</span> returns to the dashboard.
+          extension injects on TikTok, YouTube and Reddit, fed here by the simulated persona. Click, drag or right-click the pill; resize it from the corner when expanded; <span className="font-mono text-green-300">◧ Side Panel</span> returns to the dashboard.
         </div>
 
         {/* Mock feed; the HUD mounts into this relatively positioned frame */}

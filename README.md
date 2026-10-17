@@ -86,6 +86,22 @@ You never have to leave the feed to see what it is inferring:
 - **In-page HUD:** a floating `-+ getdiff` pill (isolated in Shadow DOM, so site CSS can't touch it) flashes each item as it is scored — dwell, playback speed, author and the top inferred tag. Click it for a drawer with the live shadow profile and telemetry stream. Every open feed tab shows the same live state.
 - **Native Side Panel:** the toolbar icon (or **◧ Side Panel** on the HUD) docks the full dashboard beside the feed. It ships inside the extension, so it works with no local server; opening it mid-session replays everything captured so far.
 - **One Reset everywhere:** resetting from the HUD, Side Panel or dashboard clears the background buffer, the toolbar badge, every HUD and every open dashboard together.
+- **Move, resize, right-click:** drag the pill or the expanded card's header anywhere; resize the card from its bottom-right corner. Both are remembered across pages. Right-click the overlay for a menu: expand, side panel, full dashboard, the off switches below, reset position & size, and clear data.
+
+### Turning it off
+
+The extension runs inside Chrome, independent of the local dashboard. Closing the terminal that runs `npm start` stops only the dashboard, not the pill. To switch the extension off:
+
+| You want to… | Do this |
+| --- | --- |
+| Get the pill out of the way, keep auditing | Pill **×** → *Hide overlay* |
+| Stop getdiff on one site (nothing observed there) | Pill **×** → *Turn off on tiktok.com* (the toolbar icon shows **OFF** on that site) |
+| Stop it everywhere | Pill **×** → *Pause getdiff everywhere*, or right-click the getdiff toolbar icon |
+| Remove it completely | `chrome://extensions` → toggle getdiff off (or *Remove*), then reload open feed tabs |
+
+Each action shows a toast with **Undo**. Turn things back on from the toolbar icon's right-click menu or the Side Panel's status bar. Right-clicking anywhere in the Side Panel opens the same controls, and its **×** closes the panel.
+
+**Does getdiff interfere with the page?** No. It only reads the page: passive listeners, no clicks, no event cancelling. It doesn't touch the page's network requests either. The e2e suite likes a video on the TikTok fixture with getdiff running and checks that the like stays. If a platform un-does your likes, compare with getdiff turned off on that site to confirm whether the platform itself is rejecting them.
 
 **How items are observed.** Scroll feeds (YouTube home/search, TikTok For You, Reddit) are watched with an `IntersectionObserver`: an item counts once it is ≥35% on screen for ≥0.4 s. YouTube's Shorts and watch pages recycle a single player element, so those are tracked by URL instead, and metadata is only trusted once the recycled renderer agrees with the page title.
 
@@ -162,13 +178,13 @@ npm.cmd run typecheck
 npm.cmd test                          # 36 unit tests (parsers, scoring engine, LLM-output repair, Identity Diff, simulation)
 npm.cmd run build:all
 npx.cmd playwright install chromium   # once
-npm.cmd run test:e2e                  # 28 extension checks in a real browser
+npm.cmd run test:e2e                  # 54 extension checks in a real browser
 npm.cmd run test:e2e:web              # 21 web-app checks: History Mode, Identity Diff, Zero-Trust Inspector, guided tour
 npm.cmd run verify                    # or: all of the above in one go, with a summary table
 ```
 
 - **Unit tests** cover both TikTok export layouts (the older `Activity → Video Browsing History` and the newer `Your Activity → Watch History` with a `|`-separated `AdInterestCategories` string), Google Takeout ad detection, the deterministic scorer's invariants (dislikes suppress, no NaN confidences, determinism) and the Identity Diff's matching and alignment maths.
-- **`test:e2e`** loads the built extension into headless Chromium and serves synthetic TikTok, YouTube (home, search, Shorts) and Reddit pages via request interception — no network, no accounts. The fixture markup mirrors each site's real structure as audited in October 2026, so it checks the actual scrapers as well as the HUD → background → Side Panel pipeline (history replay, de-duplication, Reset propagation, cross-tab sync, service-worker restarts).
+- **`test:e2e`** loads the built extension into headless Chromium and serves synthetic TikTok, YouTube (home, search, Shorts) and Reddit pages via request interception — no network, no accounts. The fixture markup mirrors each site's real structure as audited in October 2026, so it checks the actual scrapers as well as the HUD → background → Side Panel pipeline (history replay, de-duplication, Reset propagation, cross-tab sync, service-worker restarts). It also covers the user controls: right-click menus, drag and resize persistence, turning off per site (nothing recorded, OFF badge, Undo), hiding the overlay, pausing everywhere, and the Side Panel's controls. A like on the TikTok fixture must stay liked.
 - **`test:e2e:web`** serves the production build with the production CSP header and drives the parser Web Worker (demo export, the downloadable `.zip`, a Google Takeout file), the Identity Diff, the Airgap Probe and every step of the guided tour (including the extension zip download), and fails if any request completes outside `localhost`.
 - **CI:** `ci/github-actions-ci.yml` runs all of the above on every push and pull request. Copy it to `.github/workflows/ci.yml` to enable it.
 

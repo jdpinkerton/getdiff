@@ -23,6 +23,7 @@ import {
   type TourStep,
 } from './components/GuidedTour';
 import { parseSampleArchiveData } from '@/parser/client';
+import { CloseSidePanelButton, ExtensionControls, TurnOffHelp } from './components/ExtensionControls';
 
 let demoExportLoading: Promise<void> | null = null;
 /** Make sure an archive with official interests exists (the tour's History/Diff steps need one). */
@@ -177,6 +178,9 @@ export function App() {
   // Guided tour: auto-starts with ?tour, otherwise a one-time invite for first
   // visits to the hosted demo (never inside the extension's own pages).
   const tourAllowed = !isExtensionPage();
+  const [helpOpen, setHelpOpen] = useState(
+    () => isExtensionPage() && new URLSearchParams(window.location.search).get('help') === 'off',
+  );
   const [tourOpen, setTourOpen] = useState(() => tourAllowed && tourRequestedInUrl());
   const [inviteOpen, setInviteOpen] = useState(() => tourAllowed && !tourRequestedInUrl() && !readTourSeen());
   const tourSteps = useMemo(() => buildTourSteps(ensureDemoExport), []);
@@ -254,6 +258,7 @@ export function App() {
               <Compass className="size-3" /> Tour
             </button>
           )}
+          {isExtensionPage() && !sidePanel && <ExtensionControls sidePanel={false} onShowHelp={() => setHelpOpen(true)} />}
           {sidePanel && (
             <button
               type="button"
@@ -265,8 +270,10 @@ export function App() {
             </button>
           )}
           <ZeroTrustBadge compact={sidePanel} onClick={() => setInspectorOpen(true)} />
+          {sidePanel && <CloseSidePanelButton />}
         </div>
       </header>
+      {sidePanel && <ExtensionControls sidePanel wide onShowHelp={() => setHelpOpen(true)} />}
 
       <main className="flex min-h-0 flex-1 flex-col">
         {/* LiveView stays mounted so the simulation keeps running across tabs. */}
@@ -289,6 +296,7 @@ export function App() {
         <span className="hidden font-mono sm:inline">IndexedDB · JSZip Web Worker · WebLLM · Gemini Nano</span>
       </footer>
 
+      <TurnOffHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
       <GuidedTour steps={tourSteps} open={tourOpen} onClose={endTour} onShowStep={showTourStep} />
       {inviteOpen && !tourOpen && (
         <TourInvite

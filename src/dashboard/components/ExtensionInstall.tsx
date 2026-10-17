@@ -76,6 +76,10 @@ export function ExtensionInstallSteps({ compact = false }: { compact?: boolean }
         </li>
         <li>Open TikTok, YouTube or Reddit — the <span className="font-mono text-green-300">-+ getdiff</span> pill appears bottom-right.</li>
       </ol>
+      <p className="text-[10px] leading-relaxed text-zinc-500">
+        Drag it anywhere; right-click for options. To switch it off, click its <span className="font-mono">×</span> or
+        right-click the getdiff toolbar icon. It runs inside Chrome, so closing the dashboard doesn't stop it.
+      </p>
       {!compact && (
         <p className="text-[10px] leading-relaxed text-zinc-500">
           It runs entirely in your browser and has no server to talk to. Click its toolbar icon to open the dashboard in Chrome's
