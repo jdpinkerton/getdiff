@@ -82,7 +82,7 @@ export function buildTourSteps(loadDemoExport: () => Promise<void>): TourStep[] 
         <>
           Like <code className="text-zinc-200">git diff</code> for your profile: <span className="text-red-300">red</span> is
           what the export admits but the live feed doesn't show; <span className="text-green-300">green</span> is what your
-          behaviour reveals but the platform never listed.
+          observed content suggests but the export does not list. These are estimates, not proof of the platform’s internal targeting.
         </>
       ),
     },
@@ -93,7 +93,8 @@ export function buildTourSteps(loadDemoExport: () => Promise<void>): TourStep[] 
       body: (
         <>
           A Content-Security-Policy locks the network. Click <strong className="text-zinc-200">Run Airgap Probe</strong>: the
-          browser blocks all three attempts to reach an outside site, and the log shows every request this page made.
+          browser blocks all three attempts to reach an outside site. The log shows page fetch/XHR requests and CSP blocks;
+          worker traffic has a separate policy check and is not included in that log.
         </>
       ),
     },
@@ -160,6 +161,7 @@ export function GuidedTour({
   return (
     <aside
       role="dialog"
+      data-guided-tour
       aria-label={`Guided tour, step ${index + 1} of ${steps.length}`}
       className="fixed inset-x-3 top-3 z-[70] max-h-[60vh] overflow-y-auto rounded-xl border border-sky-500/40 bg-zinc-950/95 p-4 shadow-2xl ring-1 ring-sky-500/20 backdrop-blur-md sm:inset-x-auto sm:top-auto sm:bottom-4 sm:left-4 sm:w-[380px]"
     >

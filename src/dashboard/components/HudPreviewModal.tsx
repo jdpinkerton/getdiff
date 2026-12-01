@@ -4,6 +4,7 @@ import { Lock, Megaphone, X } from 'lucide-react';
 import { db } from '@/shared/db';
 import type { FeedEvent, Platform } from '@/shared/types';
 import { InPageHud } from '@/extension/content/hud';
+import { useDialogFocus } from '../useDialogFocus';
 
 const HOST: Record<Platform, string> = {
   tiktok: 'tiktok.com/foryou',
@@ -37,6 +38,7 @@ export function HudPreviewModal({
   onReset: () => void;
 }) {
   const frameRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useDialogFocus(isOpen, onClose);
   const hudRef = useRef<InPageHud | null>(null);
   const lastIdRef = useRef<number>(0);
   const actionsRef = useRef({ onClose, onReset });
@@ -84,13 +86,6 @@ export function HudPreviewModal({
     lastIdRef.current = events.reduce((m, e) => Math.max(m, e.id ?? 0), 0);
   }, [events]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
-
   if (!isOpen) return null;
   const current = events?.[events.length - 1];
   const platform: Platform = current?.platform ?? 'tiktok';
@@ -104,6 +99,8 @@ export function HudPreviewModal({
       aria-label="In-page HUD preview"
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className="flex h-full max-h-[720px] w-full max-w-[1000px] flex-col overflow-hidden rounded-xl border border-zinc-700 bg-zinc-950 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >

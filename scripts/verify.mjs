@@ -40,7 +40,9 @@ for (const s of steps) {
   } else {
     failed++;
     rows.push([c.red('FAIL'), s.name, detail, secs]);
-    console.log(`\n${c.red(`── ${s.name} failed ──`)}\n${r.out.split('\n').slice(-40).join('\n')}\n`);
+    const lines = r.out.split('\n');
+    const failures = lines.filter((line) => /^✗|FAIL|Error:/.test(line));
+    console.log(`\n${c.red(`── ${s.name} failed ──`)}\n${[...new Set([...failures, ...lines.slice(-40)])].join('\n')}\n`);
   }
 }
 

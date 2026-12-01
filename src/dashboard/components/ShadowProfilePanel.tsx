@@ -17,7 +17,7 @@ function Field({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-md bg-zinc-950/60 px-2.5 py-1.5 ring-1 ring-zinc-800">
       <div className="font-mono text-[10px] uppercase tracking-wide text-zinc-500">{label}</div>
-      <div className={`truncate text-sm ${unknown ? 'text-zinc-600' : 'text-zinc-100'}`} title={value}>{value || '—'}</div>
+      <div className={`break-words text-sm ${unknown ? 'text-zinc-400' : 'text-zinc-100'}`}>{unknown ? 'Not enough evidence' : value}</div>
     </div>
   );
 }
@@ -36,7 +36,11 @@ function TagGroup({ category, tags }: { category: TagCategory; tags: InferredTag
               <span className="font-mono text-zinc-500">{Math.round(t.confidence * 100)}%</span>
             </div>
             <ConfidenceBar value={t.confidence} tone={meta.tone} />
-            {t.evidence.length > 0 && <div className="mt-0.5 truncate font-mono text-[10px] text-zinc-600">{t.evidence.join(' · ')}</div>}
+            <details className="mt-1 text-[11px] text-zinc-400">
+              <summary className="cursor-pointer py-1 text-sky-300">Why this signal?{t.supportCount !== undefined ? ` ${t.supportCount} distinct items` : ''}</summary>
+              <p className="break-words leading-relaxed">{t.evidence.length ? t.evidence.join(' · ') : 'No supporting snippets were supplied by the model.'}</p>
+              <p className="mt-1 text-zinc-500">Content may reflect curiosity, criticism or a broad ad campaign. It does not establish a personal attribute.</p>
+            </details>
           </li>
         ))}
       </ul>
@@ -62,6 +66,9 @@ export function ShadowProfilePanel({ profile, busy, persona }: { profile?: Shado
       className="min-h-0"
     >
       <div className="scroll-thin min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        <p className="text-xs leading-relaxed text-zinc-400">
+          Estimates from observed content, not access to the platform’s private profile. Scores show signal strength, not the probability a claim is true.
+        </p>
         <blockquote className="rounded-lg border-l-2 border-green-500/60 bg-green-500/5 p-3 font-mono text-[13px] leading-relaxed text-green-100/90">
           {profile?.summary ?? 'Insufficient telemetry. Waiting for feed events…'}
         </blockquote>
@@ -81,7 +88,7 @@ export function ShadowProfilePanel({ profile, busy, persona }: { profile?: Shado
         {profile && (profile.psychographics.vulnerabilities.length > 0 || profile.commercial.segments.length > 0) && (
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-zinc-300"><TriangleAlert className="size-3.5 text-red-400" /> Exploitable vulnerabilities</h3>
+              <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-zinc-300"><TriangleAlert className="size-3.5 text-red-400" /> Possible sensitive signals</h3>
               <div className="flex flex-wrap gap-1.5">
                 {profile.psychographics.vulnerabilities.length
                   ? profile.psychographics.vulnerabilities.map((v) => <Chip key={v} tone="red">{v}</Chip>)
@@ -89,7 +96,7 @@ export function ShadowProfilePanel({ profile, busy, persona }: { profile?: Shado
               </div>
             </div>
             <div>
-              <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-zinc-300"><Target className="size-3.5 text-amber-400" /> Sold to advertisers as</h3>
+              <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-zinc-300"><Target className="size-3.5 text-amber-400" /> Possible ad interests</h3>
               <div className="flex flex-wrap gap-1.5">
                 {profile.commercial.segments.map((s) => <Chip key={s} tone="amber">{s.replace('In-Market: ', '')}</Chip>)}
               </div>
@@ -110,7 +117,7 @@ export function ShadowProfilePanel({ profile, busy, persona }: { profile?: Shado
         )}
 
         {persona && <div className="rounded-lg ring-1 ring-zinc-800">
-          <button type="button" onClick={() => setShowTruth((s) => !s)} className="flex w-full items-center justify-between px-3 py-2 text-xs text-zinc-400 hover:text-zinc-200">
+          <button type="button" aria-expanded={showTruth} onClick={() => setShowTruth((s) => !s)} className="flex w-full items-center justify-between px-3 py-2 text-xs text-zinc-400 hover:text-zinc-200">
             <span>Ground truth for <span className="text-zinc-200">{persona.name.split(':')[0]}</span> (hidden from the AI)</span>
             <ChevronDown className={`size-4 transition ${showTruth ? 'rotate-180' : ''}`} />
           </button>

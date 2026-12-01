@@ -10,6 +10,8 @@
 
 ## Try it
 
+The demo is hosted on GitHub Pages and rebuilt from `main` on every push. getdiff is part of [Jon Pinkerton's portfolio](https://jdpinkerton.github.io/); the [case study](https://jdpinkerton.github.io/work/getdiff.html) explains how it was built. On GitHub Pages the security policy arrives as a page-level tag, which covers the page but not its background workers; the Zero-Trust Inspector shows this, and [Hosting the Demo](#hosting-the-demo) explains how to get full enforcement.
+
 | | |
 | --- | --- |
 | **60-second guided tour** | **[jdpinkerton.github.io/getdiff/?tour](https://jdpinkerton.github.io/getdiff/?tour)**: live profiler, extension preview, GDPR diff and network lock. Nothing to install; no data leaves your browser. |
@@ -32,7 +34,7 @@ Recommendation algorithms on TikTok, YouTube Shorts, and Reddit don't just enter
 
 Normally, this profiling happens inside an opaque algorithmic black box. **`getdiff`** flips the one-way mirror around using client-side **sousveillance** (watching the watchers):
 
-1. **History Mode (`base` commit — What They Admit):** Drag and drop your official GDPR/CCPA data export (`.zip` / `.json`). `getdiff` unzips and parses the archive entirely in an isolated in-browser Web Worker using `JSZip`, extracting the platform's own inferred interests and advertiser lists and rendering a 7×24 activity heatmap. TikTok exports must be requested in **JSON** format; Google Takeout history must be exported as **JSON** too (Takeout defaults to HTML), and Takeout activity files contain ads you saw but not Google's inferred interests.
+1. **History Mode (`base` commit — What They Admit):** Drag and drop your official GDPR/CCPA data export (`.zip` / `.json`). `getdiff` unzips and parses the archive entirely in an isolated in-browser Web Worker using selective ZIP reads and inert HTML/JSON parsing, extracting the platform's own inferred interests and advertiser lists and rendering a 7×24 activity heatmap. TikTok exports must be requested in **JSON** format. Google Takeout activity supports **JSON or HTML**, directly or inside one or more ZIP parts. Only supported history members are extracted; overlapping activity is counted once. Takeout activity contains history and ads, not Google's inferred interests.
 2. **Live Mode (`HEAD` — What They're Testing Now):** Observe your live feeds via our Manifest V3 Browser Extension (or run the instant synthetic demo stream). Captions, hashtags, sponsored ad labels, playback speeds, mouse hover dwell, and engagement signals are processed **on-device** — by a local LLM where the browser supports one, otherwise by a deterministic scorer — to deduce the real-time targeting profile.
 3. **The Identity Diff (`git diff --me`):** Displays a git-style side-by-side or unified diff comparing your static historical archive against your live algorithmic feed:
 
@@ -69,11 +71,11 @@ Auditing surveillance shouldn't require trusting another cloud server. `getdiff`
 - **Zero-Trust Network Inspector:** Click the **`Network-locked · 100% local`** badge in the header. It shows whether the policy is active (page and workers), logs main-thread `fetch`/`XMLHttpRequest` calls and every request the browser blocks, and has an **Airgap Probe** that tries to reach an outside site three ways (fetch, beacon, image) so you can watch all three get blocked.
   - *Known blind spot:* requests made inside Web Workers (including WebLLM model downloads) aren't shown in the log, though the policy still applies to them.
 - **Audit Receipt:** Export a JSON receipt with a SHA-256 fingerprint of your current shadow profile and the inspector's findings. It is **unsigned**: anyone can recompute the fingerprint to confirm the data hasn't changed, but it doesn't prove who produced it.
-- **Local-First Storage:** All feed events, parsed archives, and shadow profiles stay in this browser's `IndexedDB` (via `Dexie.js`). It is **not encrypted**, like any site data; "Reset Session" or clearing site data deletes it.
+- **Local-First Storage:** All feed events, parsed archives, and shadow profiles stay in this browser's `IndexedDB` (via `Dexie.js`). It is **not encrypted**, like any site data; Resetting a live session clears that session's telemetry and profile. Delete imported summaries in History Mode; browser site data and extension storage belong to separate browser contexts.
 
 ### Dual-Engine Local AI
 Users can seamlessly toggle between three 100% on-device inference engines:
-1. **Fast Mode (Chrome Built-in AI):** Utilizes Chrome's native `LanguageModel` Prompt API (Gemini Nano) for zero-download, hardware-accelerated local inference.
+1. **Fast Mode (Chrome Built-in AI):** Utilizes Chrome's native `LanguageModel` Prompt API (Gemini Nano) for browser-managed local inference (a first-use model download may be needed).
 2. **Paranoid / Universal Mode (WebLLM):** Uses `@mlc-ai/web-llm` over WebGPU to run quantized open-weight models (`Llama-3.2-1B-Instruct` or `Qwen2.5-1.5B-Instruct`) cached directly inside browser storage.
 3. **Deterministic Fallback:** A weighted keyword and attention-dwell scorer that guarantees the dashboard works immediately on any device, even without WebGPU or AI hardware.
 
@@ -122,7 +124,7 @@ Each action shows a toast with **Undo**. Turn things back on from the toolbar ic
 
 - **Frontend & UI:** React 19, TypeScript (strict mode), Tailwind CSS v4, Lucide Icons, Vite 8
 - **Local AI:** Chrome Built-in AI Prompt API (`LanguageModel`, Gemini Nano), `@mlc-ai/web-llm` (WebGPU compute shaders)
-- **Client Storage & Parsing:** `IndexedDB` (`Dexie.js` v4), Web Workers, `JSZip`
+- **Client Storage & Parsing:** `IndexedDB` (`Dexie.js` v4), Web Workers, `@zip.js/zip.js`, `htmlparser2`, `JSZip` (synthetic export generation)
 - **Browser Extension:** Manifest V3 Background Service Worker + DOM Observation Content Scripts
 
 ---
@@ -175,18 +177,18 @@ Either way the extension zip ships inside `dist/`, so visitors can install the e
 
 ```powershell
 npm.cmd run typecheck
-npm.cmd test                          # 36 unit tests (parsers, scoring engine, LLM-output repair, Identity Diff, simulation)
+npm.cmd test                          # 47 unit tests (JSON/HTML/ZIP parsers, evidence bounds, LLM repair, matching, simulation)
 npm.cmd run build:all
 npx.cmd playwright install chromium   # once
 npm.cmd run test:e2e                  # 54 extension checks in a real browser
-npm.cmd run test:e2e:web              # 21 web-app checks: History Mode, Identity Diff, Zero-Trust Inspector, guided tour
+npm.cmd run test:e2e:web              # 33 web-app checks: HTML/multi-part imports, cancellation, diff, keyboard access, mobile, privacy, tour
 npm.cmd run verify                    # or: all of the above in one go, with a summary table
 ```
 
 - **Unit tests** cover both TikTok export layouts (the older `Activity → Video Browsing History` and the newer `Your Activity → Watch History` with a `|`-separated `AdInterestCategories` string), Google Takeout ad detection, the deterministic scorer's invariants (dislikes suppress, no NaN confidences, determinism) and the Identity Diff's matching and alignment maths.
 - **`test:e2e`** loads the built extension into headless Chromium and serves synthetic TikTok, YouTube (home, search, Shorts) and Reddit pages via request interception — no network, no accounts. The fixture markup mirrors each site's real structure as audited in October 2026, so it checks the actual scrapers as well as the HUD → background → Side Panel pipeline (history replay, de-duplication, Reset propagation, cross-tab sync, service-worker restarts). It also covers the user controls: right-click menus, drag and resize persistence, turning off per site (nothing recorded, OFF badge, Undo), hiding the overlay, pausing everywhere, and the Side Panel's controls. A like on the TikTok fixture must stay liked.
 - **`test:e2e:web`** serves the production build with the production CSP header and drives the parser Web Worker (demo export, the downloadable `.zip`, a Google Takeout file), the Identity Diff, the Airgap Probe and every step of the guided tour (including the extension zip download), and fails if any request completes outside `localhost`.
-- **CI:** `ci/github-actions-ci.yml` runs all of the above on every push and pull request. Copy it to `.github/workflows/ci.yml` to enable it.
+- **CI:** `.github/workflows/ci.yml` is prepared to run all checks on Windows and Linux on every push and pull request. `ci/github-actions-ci.yml` mirrors it. `.github/workflows/pages.yml` deploys the demo to GitHub Pages on every push to `main`.
 
 What it can't cover: the browser's own Side Panel chrome (headless has none, so the panel page is tested as a narrow tab), `sidePanel.open()` from the HUD button (needs a real click), and future markup changes on the live sites. When a platform redesigns, update the selectors in `src/extension/content/` and the matching fixture in `scripts/e2e-fixtures.mjs`.
 
@@ -204,7 +206,7 @@ getdiff/
 ├── netlify.toml / .stackblitzrc  # One-click hosting / in-browser dev environment
 ├── vite.config.ts            # Web build + Zero-Trust Content-Security-Policy (meta tag, headers, dist/_headers)
 ├── vitest.config.ts          # Unit tests (src/__tests__/)
-├── ci/github-actions-ci.yml  # CI workflow (copy to .github/workflows/ to enable): typecheck, unit, build, smoke, both e2e suites
+├── .github/workflows/ci.yml  # Verification on Windows + Linux; ci/github-actions-ci.yml is a mirror
 ├── ci/github-pages-deploy.yml # GitHub Pages deployment (copy to .github/workflows/ to enable)
 ├── scripts/
 │   ├── setup.mjs / start.mjs / verify.mjs  # npm run setup · npm start · npm run verify
@@ -231,3 +233,9 @@ getdiff/
 ## License
 
 MIT License — Free to use, inspect, fork, and sousveil.
+
+### Review packages and import limits
+
+Run `npm.cmd run release:prepare` after verification to package the built web app and extension with SHA-256 checksums under `release/`. This command does not publish or push. Windows Chromium startup error 14001 can be addressed with `npm.cmd run repair:test-browser`, which copies the official runtime unchanged into the ignored project dependency cache.
+
+History Mode accepts up to 30 selected Google files/ZIP parts, with limits of 64 MB per extracted history file, 256 MB total history and 500,000 distinct activity records. Unrelated media/mail in a ZIP is not loaded. Import coverage, duplicate/skipped counts, dates, products and channel frequencies are displayed locally. English HTML dates with explicit supported time zones are parsed; unsupported localized dates are counted as skipped. Use JSON for unsupported locales. Google and TikTok exports are imported separately. See [release review](docs/RELEASE_REVIEW.md) for limitations and remaining manual checks.

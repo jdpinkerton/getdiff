@@ -17,22 +17,28 @@ import { computeIdentityDiff } from '../lib/identityDiff';
 
 export function IdentityDiffView({
   sessionId,
+  simulated,
+  selectedArchiveId,
+  onSelectArchive,
   onGoToHistory,
 }: {
   sessionId: string;
-  onGoToHistory: () => void;
+  simulated: boolean;
+  selectedArchiveId: number | null;
+  onSelectArchive: (id: number | null) => void;
+  onGoToHistory: (id?: number) => void;
 }) {
   const [viewMode, setViewMode] = useState<'split' | 'unified'>('split');
 
   // Load latest shadow profile for active session
   const profile = useLiveQuery(
-    () => db.profiles.where('sessionId').equals(sessionId).reverse().sortBy('ts').then((a) => a[0]),
+    () => db.profiles.where('sessionId').equals(sessionId).reverse().sortBy('ts').then((a) => a[0] ?? null),
     [sessionId],
   );
 
   // Load latest GDPR archive
-  const archives = useLiveQuery(() => db.archives.reverse().sortBy('importedAt'), [], []);
-  const [selectedArchiveId, setSelectedArchiveId] = useState<number | null>(null);
+  const archiveRows = useLiveQuery(() => db.archives.reverse().sortBy('importedAt'));
+  const archives = archiveRows ?? [];
 
   // Default to the newest archive that actually lists inferred interests — a
   // Google Takeout import has none, which would make the diff vacuous.
@@ -43,9 +49,13 @@ export function IdentityDiffView({
 
   // Compute diff comparison
   const diff = useMemo(() => {
-    if (!archive && !profile) return null;
+    if (!archive?.inferredInterests.length || !profile?.tags.length) return null;
     return computeIdentityDiff(archive?.inferredInterests ?? [], profile?.tags ?? []);
   }, [archive, profile]);
+
+  if (archiveRows === undefined || profile === undefined) {
+    return <p role="status" className="my-auto p-6 text-center text-sm text-zinc-400">Loading your local comparison…</p>;
+  }
 
   if (!archive && !profile) {
     return (
@@ -62,6 +72,9 @@ export function IdentityDiffView({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto scroll-thin pb-4">
       {/* Top Header / Selector */}
+      <p className="rounded-lg border border-sky-500/20 bg-sky-500/5 px-3 py-2 text-xs text-zinc-300">
+        Feed source: <strong className="text-sky-300">{simulated ? 'synthetic demo, not your account' : 'browser extension'}</strong>. Compare data from the same person and platform for a meaningful result.
+      </p>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-900/60 p-4">
         <div>
           <div className="flex items-center gap-2">
@@ -71,16 +84,17 @@ export function IdentityDiffView({
             </h2>
           </div>
           <p className="font-mono text-[11px] text-zinc-500 mt-0.5">
-            Comparing what platforms admit on paper (<span className="text-red-400 font-bold">-</span>) against what their real-time algorithm is testing on you (<span className="text-green-400 font-bold">+</span>).
+            Compare interests listed in your export (<span className="text-red-400 font-bold">-</span>) with getdiff’s estimates from observed content (<span className="text-green-400 font-bold">+</span>).
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           {archives.length > 0 && (
             <select
+              aria-label="Archive to compare"
               value={archive?.id}
-              onChange={(e) => setSelectedArchiveId(Number(e.target.value))}
-              className="rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-300"
+              onChange={(e) => onSelectArchive(Number(e.target.value))}
+              className="min-w-0 max-w-full rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-300"
             >
               {archives.map((a) => (
                 <option key={a.id} value={a.id}>
@@ -94,6 +108,7 @@ export function IdentityDiffView({
             <button
               type="button"
               onClick={() => setViewMode('split')}
+              aria-pressed={viewMode === 'split'}
               className={`flex items-center gap-1 rounded px-2 py-0.5 font-mono text-xs ${
                 viewMode === 'split' ? 'bg-zinc-800 text-zinc-200' : 'text-zinc-500 hover:text-zinc-300'
               }`}
@@ -103,6 +118,7 @@ export function IdentityDiffView({
             <button
               type="button"
               onClick={() => setViewMode('unified')}
+              aria-pressed={viewMode === 'unified'}
               className={`flex items-center gap-1 rounded px-2 py-0.5 font-mono text-xs ${
                 viewMode === 'unified' ? 'bg-zinc-800 text-zinc-200' : 'text-zinc-500 hover:text-zinc-300'
               }`}
@@ -132,7 +148,7 @@ export function IdentityDiffView({
             </button>
             <button
               type="button"
-              onClick={onGoToHistory}
+              onClick={() => onGoToHistory()}
               className="underline text-amber-300 hover:text-amber-100"
             >
               Go to Dropzone →
@@ -142,10 +158,23 @@ export function IdentityDiffView({
       )}
 
       {/* Delta Metrics Bar */}
+      {archive && archive.inferredInterests.length === 0 && (
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200">
+          <h3 className="font-semibold">This archive has no official interest tags to compare</h3>
+          <p className="mt-1 text-xs leading-relaxed text-zinc-300">
+            {archive.platform === 'google' ? 'Google Takeout activity files contain history, not Google’s inferred interests. ' : ''}
+            Missing tags do not mean the platform knows nothing about you. View this archive’s activity in History Mode, or select a TikTok archive with interests to try the comparison.
+          </p>
+          <button type="button" onClick={() => onGoToHistory(archive.id)} className="mt-3 rounded-md bg-amber-500/15 px-3 py-2 text-xs font-medium ring-1 ring-amber-500/30">View archive in History Mode →</button>
+        </div>
+      )}
+      {archive && !profile?.tags.length && (
+        <p role="status" className="rounded-lg border border-zinc-700 p-3 text-xs text-zinc-300">Waiting for enough feed activity. In Live Mode, run the demo or browse a supported site with the extension enabled.</p>
+      )}
       {diff && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">
-            <span className="font-mono text-[10px] uppercase text-zinc-500">Confirmed Overlap</span>
+            <span className="font-mono text-[10px] uppercase text-zinc-400">Matched interests</span>
             <div className="mt-1 flex items-baseline gap-2">
               <span className="font-mono text-2xl font-bold text-zinc-200">{diff.matches.length}</span>
               <span className="text-xs text-zinc-500">tags agreed</span>
@@ -153,26 +182,26 @@ export function IdentityDiffView({
           </div>
 
           <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">
-            <span className="font-mono text-[10px] uppercase text-red-400">Official Admitted Only (-)</span>
+            <span className="font-mono text-[10px] uppercase text-red-400">Only in export (-)</span>
             <div className="mt-1 flex items-baseline gap-2">
               <span className="font-mono text-2xl font-bold text-red-400">{diff.officialOnly.length}</span>
-              <span className="text-xs text-zinc-500">stale/declared</span>
+              <span className="text-xs text-zinc-400">not observed yet</span>
             </div>
           </div>
 
           <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">
-            <span className="font-mono text-[10px] uppercase text-green-400">Live Shadow Inferred (+)</span>
+            <span className="font-mono text-[10px] uppercase text-green-400">Only in feed estimates (+)</span>
             <div className="mt-1 flex items-baseline gap-2">
               <span className="font-mono text-2xl font-bold text-green-400">{diff.liveOnly.length}</span>
-              <span className="text-xs text-zinc-500">unadmitted/latent</span>
+              <span className="text-xs text-zinc-400">not listed in export</span>
             </div>
           </div>
 
           <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">
-            <span className="font-mono text-[10px] uppercase text-sky-400">Jaccard Alignment</span>
+            <span className="font-mono text-[10px] uppercase text-sky-400">Tag overlap</span>
             <div className="mt-1 flex items-baseline gap-2">
               <span className="font-mono text-2xl font-bold text-sky-400">{diff.similarity}%</span>
-              <span className="text-xs text-zinc-500">congruence</span>
+              <span className="text-xs text-zinc-400">shared signals</span>
             </div>
           </div>
         </div>
@@ -200,7 +229,7 @@ export function IdentityDiffView({
                     <span>{m.official}</span>
                   </div>
                   <span className="inline-flex items-center gap-1 text-[10px] text-emerald-400 font-sans">
-                    <CheckCircle2 className="size-3" /> Confirmed
+                    <CheckCircle2 className="size-3" /> Matched
                   </span>
                 </div>
               ))}
@@ -226,7 +255,7 @@ export function IdentityDiffView({
           >
             <div className="divide-y divide-zinc-800/80 font-mono text-xs">
               <div className="bg-green-950/20 px-3 py-1.5 text-[11px] text-green-300">
-                @@ What their algorithm is actually testing on your attention @@
+                @@ What getdiff estimates from observed content @@
               </div>
 
               {diff.matches.map((m) => (
@@ -305,12 +334,20 @@ export function IdentityDiffView({
       ) : null}
 
       {/* Explanatory Callout Card */}
+      {diff && diff.additionalSignals.length > 0 && (
+        <Panel title="Other inferred signals · outside the interest comparison">
+          <div className="space-y-3 p-4 text-xs text-zinc-400">
+            <p>These demographic, psychological and commercial estimates have no equivalent field in the exported interest list. They are excluded from the overlap score.</p>
+            <div className="flex flex-wrap gap-2">{diff.additionalSignals.map((tag) => <Chip key={tag.label} tone="amber">{tag.label}</Chip>)}</div>
+          </div>
+        </Panel>
+      )}
       <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4">
         <h4 className="flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-wider text-zinc-300">
           <Eye className="size-4 text-green-400" /> Why does the Identity Diff matter?
         </h4>
         <p className="mt-2 text-xs leading-relaxed text-zinc-400">
-          Social media platforms frequently maintain a sanitized list of generic ad tags (e.g., <em>"Software Development"</em>, <em>"Outdoor Recreation"</em>) in their official privacy settings. However, real-time algorithmic targeting works on subconscious, high-velocity behavioral triggers (e.g., <em>"Burnout & Career Change"</em>, <em>"Late-Night Isolation"</em>, <em>"Financial Anxiety"</em>). The <strong>Identity Diff</strong> exposes the discrepancy between what Big Tech admits they know and what their models are actually monetizing.
+          Exported interests and estimated interests describe different evidence, often from different time periods. Similar labels are matched approximately, with exact wording preferred. Tag overlap is the Jaccard similarity between interest concepts; it measures agreement, not profiling accuracy. Other signal categories are excluded. A difference does not prove hidden targeting, and feed estimates do not reveal the platform’s internal model.
         </p>
       </div>
     </div>

@@ -1,59 +1,48 @@
-# GitHub Actions workflow. To enable it, copy this file to .github/workflows/ci.yml
-# (it is kept here because workflow files are protected from remote edits).
-
-name: CI
+name: Verify getdiff
 
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Unit tests
-        run: npm test
-
-      - name: Build web app + extension
-        run: npm run build:all
-
-      - name: Bundle & CSP smoke tests
-        run: |
-          node scripts/smoke-test.mjs
-          node scripts/smoke-test-phase2.mjs
-          node scripts/smoke-test-phase3.mjs
-          node scripts/smoke-test-phase4.mjs
-
-      - name: Install Playwright Chromium
+      - run: npm ci
+      - name: Types, unit tests, builds and smoke checks
+        run: npm run verify -- --quick
+      - name: Install test browser
         run: npx playwright install --with-deps chromium
-
-      - name: End-to-end — extension (synthetic TikTok / YouTube / Reddit feeds)
+      - name: Extension pipeline and extractor fixtures
         run: npm run test:e2e -- dist-extension e2e-screenshots
-
-      - name: End-to-end — web app (History Mode, Identity Diff, Zero-Trust Inspector)
-        run: npm run test:e2e:web
-
-      - name: Upload extension screenshots
+      - name: Web app, accessibility and import workflows
+        run: npm run test:e2e:web -- --screenshots
+      - name: Check release boundaries and package review artifacts
+        run: npm run release:prepare
+      - uses: actions/upload-artifact@v7
         if: always()
-        uses: actions/upload-artifact@v4
         with:
-          name: e2e-screenshots
+          name: synthetic-review-${{ matrix.os }}
           path: e2e-screenshots/
           if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        if: success() && matrix.os == 'ubuntu-latest'
+        with:
+          name: getdiff-review-packages
+          path: release/
+          retention-days: 14

@@ -1,0 +1,52 @@
+# GitHub Pages deployment. To enable: copy to .github/workflows/pages.yml, then in
+# the repo's Settings → Pages set "Source" to "GitHub Actions".
+# (Kept in ci/ because workflow files are protected from remote edits.)
+#
+# Note: GitHub Pages can't send custom HTTP headers, so the Content-Security-
+# Policy arrives only as a <meta> tag there (covers the page, not Web Workers).
+# The Zero-Trust Inspector reports this honestly. Netlify and Cloudflare Pages
+# read dist/_headers and enforce the full policy — see README → Hosting.
+
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      # build:all also packages the extension into dist/getdiff-extension.zip,
+      # which the app offers as a one-click download.
+      - run: npm run build:all
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

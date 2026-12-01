@@ -4,11 +4,16 @@ import type { ParseProgress, WorkerInMessage, WorkerOutMessage } from './types';
 import { buildSampleTikTokData } from './sampleArchive';
 
 export async function parseArchiveFile(
-  file: File,
+  file: File | File[],
   onProgress?: (progress: ParseProgress) => void,
+  signal?: AbortSignal,
 ): Promise<GdprArchiveSummary> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./parser.worker.ts', import.meta.url), { type: 'module' });
+    const abort = () => { worker.terminate(); reject(new DOMException('Import cancelled', 'AbortError')); };
+    if (signal?.aborted) { abort(); return; }
+    signal?.addEventListener('abort', abort, { once: true });
+    const cleanup = () => { signal?.removeEventListener('abort', abort); worker.terminate(); };
 
     worker.onmessage = async (event: MessageEvent<WorkerOutMessage>) => {
       const data = event.data;
@@ -18,24 +23,24 @@ export async function parseArchiveFile(
         try {
           const id = await db.archives.add(data.summary);
           data.summary.id = id;
-          worker.terminate();
+          cleanup();
           resolve(data.summary);
         } catch (dbErr) {
-          worker.terminate();
+          cleanup();
           reject(dbErr);
         }
       } else if (data.type === 'error') {
-        worker.terminate();
+        cleanup();
         reject(new Error(data.message));
       }
     };
 
     worker.onerror = (err) => {
-      worker.terminate();
+      cleanup();
       reject(new Error(`Worker execution failed: ${err.message}`));
     };
 
-    const msg: WorkerInMessage = { type: 'parse', file };
+    const msg: WorkerInMessage = { type: 'parse', files: Array.isArray(file) ? file : [file] };
     worker.postMessage(msg);
   });
 }

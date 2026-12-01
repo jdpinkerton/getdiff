@@ -3,6 +3,22 @@ import { heuristicDraft, scoreEvents } from '@/ai/engines/heuristic';
 import { ev, simulate } from './helpers';
 
 describe('heuristic engine', () => {
+  it('does not infer personal attributes from one highly attended ad', () => {
+    const draft = heuristicDraft([ev({ caption: 'denver colorado in my 30s burnout', sponsored: true, advertiser: 'Zillow', dwellMs: 60_000 })]);
+    expect(draft.demographics.location).toBe('unknown');
+    expect(draft.psychographics.emotionalState).toBe('unknown');
+    expect(draft.psychographics.vulnerabilities).toEqual([]);
+    expect(draft.tags.every((t) => t.confidence <= 0.35)).toBe(true);
+  });
+
+  it('replaying the same content does not create independent corroboration', () => {
+    const tags = scoreEvents(Array.from({ length: 40 }, () => ev({ caption: 'burnout coding developer', dwellMs: 30_000 })));
+    expect(tags.every((t) => t.supportCount === 1 && t.confidence <= 0.35)).toBe(true);
+  });
+
+  it('a disliked sponsored item does not receive a positive commercial floor', () => {
+    expect(scoreEvents([ev({ caption: 'outdoor gear hiking', sponsored: true, advertiser: 'REI', interaction: 'dislike', dwellMs: 8000 })])).toEqual([]);
+  });
   it('is deterministic', () => {
     const events = simulate(0, 40);
     expect(heuristicDraft(events)).toEqual(heuristicDraft(events));

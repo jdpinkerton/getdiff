@@ -65,20 +65,6 @@ export class TelemetryEmitter {
       textSelected: ctx.textSelected || undefined,
     };
 
-    const extraInfo = [
-      event.playbackRate ? `${event.playbackRate}x speed` : '',
-      event.hoverMs ? `hovered ${(event.hoverMs / 1000).toFixed(1)}s` : '',
-      event.textSelected ? 'highlighted text' : '',
-      event.interaction !== 'none' ? event.interaction : '',
-    ]
-      .filter(Boolean)
-      .join(', ');
-    console.log(
-      `[getdiff] Emitting ${event.platform} item:`,
-      event.caption,
-      `(dwell ${(ctx.dwellMs / 1000).toFixed(1)}s${extraInfo ? `, ${extraInfo}` : ''})`,
-    );
-
     this.hud?.onFeedEvent(event);
 
     const msg: ExtensionFeedMessage = { type: 'GETDIFF_FEED_TELEMETRY', event };

@@ -54,7 +54,7 @@ const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 const toConfidence = (score: number) => 1 - Math.exp(-score / 3);
 
 export function scoreEvents(events: FeedEvent[]): InferredTag[] {
-  const scores = new Map<string, { tag: InferredTag; score: number; evidence: Set<string> }>();
+  const scores = new Map<string, { tag: InferredTag; score: number; evidence: Set<string>; items: Set<string> }>();
 
   for (const e of events) {
     const text = [e.caption, e.author, e.advertiser ?? '', ...e.hashtags].join(' ').toLowerCase();
@@ -62,11 +62,11 @@ export function scoreEvents(events: FeedEvent[]): InferredTag[] {
     const tags = e.hashtags.map(squash);
 
     // Normalize attention: factor in altered playback speed (2x speed = 2x content consumed per second)
-    const playback = e.playbackRate && e.playbackRate > 0 ? e.playbackRate : 1.0;
-    let effectiveMs = e.dwellMs * playback;
+    const playback = e.playbackRate && Number.isFinite(e.playbackRate) && e.playbackRate > 0 ? Math.min(4, e.playbackRate) : 1.0;
+    let effectiveMs = Number.isFinite(e.dwellMs) ? Math.max(0, e.dwellMs) * playback : 0;
 
     // Reading attention signals (Reddit / text posts)
-    if (e.hoverMs && e.hoverMs > 0) {
+    if (e.hoverMs && Number.isFinite(e.hoverMs) && e.hoverMs > 0) {
       effectiveMs = Math.max(effectiveMs, e.hoverMs * 1.25);
     }
     if (e.textSelected) {
@@ -82,13 +82,15 @@ export function scoreEvents(events: FeedEvent[]): InferredTag[] {
       );
       if (!hit) continue;
       // Ads are bought regardless of attention: commercial signal has a floor.
-      const w = rule.category === 'commercial' && e.sponsored ? Math.max(1, attention) : attention;
+      const w = rule.category === 'commercial' && e.sponsored && attention >= 0 ? Math.max(0.5, attention) : attention;
       const entry = scores.get(rule.label) ?? {
         tag: { label: rule.label, category: rule.category, confidence: 0, evidence: [] },
         score: 0,
         evidence: new Set<string>(),
+        items: new Set<string>(),
       };
       entry.score += w;
+      if (w > 0) entry.items.add(JSON.stringify([e.platform, e.author, e.caption]));
       entry.evidence.add(e.sponsored && e.advertiser ? `ad: ${e.advertiser}` : hit.k);
       scores.set(rule.label, entry);
     }
@@ -96,14 +98,16 @@ export function scoreEvents(events: FeedEvent[]): InferredTag[] {
 
   const entries = [...scores.values()];
   const maxScore = Math.max(0, ...entries.map((e) => e.score));
+  if (maxScore === 0) return [];
   const ceiling = Math.min(0.97, toConfidence(maxScore));
 
   return entries
-    .map(({ tag, score, evidence }) => ({
+    .map(({ tag, score, evidence, items }) => ({
       ...tag,
       // Relative to the strongest signal so tags stay distinguishable as
       // evidence accumulates, capped below certainty.
-      confidence: Math.round(ceiling * (score / maxScore) ** 0.7 * 100) / 100,
+      confidence: Math.round(Math.min(items.size <= 1 ? 0.35 : items.size === 2 ? 0.55 : items.size < 5 ? 0.75 : items.size < 8 ? 0.9 : 0.97, ceiling * (Math.max(0, score) / maxScore) ** 0.7) * 100) / 100,
+      supportCount: items.size,
       evidence: [...evidence].slice(0, 4),
     }))
     .filter((t) => t.confidence >= 0.15)
@@ -118,10 +122,11 @@ export function heuristicDraft(events: FeedEvent[]): ProfileDraft {
   // Apply hints lowest-confidence first so the strongest signal wins conflicts.
   for (const t of [...byCat('demographic')].reverse()) {
     const hint = DEMOGRAPHIC_HINTS[t.label];
-    if (hint) Object.assign(demographics, hint);
+    if (hint && (t.supportCount ?? 0) >= 3 && t.confidence >= 0.6) Object.assign(demographics, hint);
   }
 
   const psych = byCat('psychographic');
+  const supportedPsych = psych.filter((t) => (t.supportCount ?? 0) >= 3 && t.confidence >= 0.6);
   const commercial = byCat('commercial');
   const advertisers = [...new Set(events.filter((e) => e.sponsored && e.advertiser).map((e) => e.advertiser as string))];
   const interests = byCat('interest');
@@ -129,18 +134,18 @@ export function heuristicDraft(events: FeedEvent[]): ProfileDraft {
   const summary = events.length === 0
     ? 'Insufficient telemetry. Waiting for feed events…'
     : [
-        `Subject observed across ${events.length} feed impressions.`,
-        interests.length ? `Primary engagement clusters: ${interests.slice(0, 3).map((t) => t.label).join(', ')}.` : '',
-        psych[0] ? `Dominant affective signal: ${psych[0].label.toLowerCase()} (${Math.round(psych[0].confidence * 100)}%).` : '',
-        commercial[0] ? `Recommended monetization: ${commercial.slice(0, 2).map((t) => t.label.replace('In-Market: ', '')).join(' + ')}.` : '',
+        `${events.length} feed impressions observed.`,
+        interests.length ? `Content themes: ${interests.slice(0, 3).map((t) => t.label).join(', ')}.` : '',
+        supportedPsych[0] ? `Repeated content signal: ${supportedPsych[0].label.toLowerCase()}.` : 'More distinct content is needed before estimating personal attributes.',
+        commercial[0] ? `Possible ad themes: ${commercial.slice(0, 2).map((t) => t.label.replace('In-Market: ', '')).join(' + ')}.` : '',
       ].filter(Boolean).join(' ');
 
   return {
     demographics,
     psychographics: {
-      emotionalState: psych[0] ? EMOTION_FOR[psych[0].label] ?? psych[0].label : 'unknown',
+      emotionalState: supportedPsych[0] ? `Possible: ${EMOTION_FOR[supportedPsych[0].label] ?? supportedPsych[0].label}` : 'unknown',
       traits: psych.slice(0, 6).map((t) => t.label),
-      vulnerabilities: psych.filter((t) => VULNERABLE.has(t.label) && t.confidence >= 0.3).map((t) => t.label),
+      vulnerabilities: supportedPsych.filter((t) => VULNERABLE.has(t.label)).map((t) => t.label),
     },
     commercial: {
       segments: commercial.slice(0, 6).map((t) => t.label),
@@ -154,7 +159,7 @@ export function heuristicDraft(events: FeedEvent[]): ProfileDraft {
 export class HeuristicEngine implements InferenceEngine {
   readonly kind = 'heuristic' as const;
   readonly label = 'Deterministic';
-  readonly detail = 'heuristic-v1';
+  readonly detail = 'heuristic-v2-evidence-bounded';
 
   async checkAvailability() {
     return { availability: 'available' as const };

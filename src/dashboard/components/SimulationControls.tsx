@@ -54,6 +54,7 @@ export function SimulationControls({
         <div className="grid grid-cols-2 gap-1 rounded-lg bg-zinc-950 p-1 ring-1 ring-zinc-800">
           <button
             type="button"
+            aria-pressed={sim.sourceMode === 'simulation'}
             onClick={() => void sim.setSource('simulation')}
             className={`flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition ${
               sim.sourceMode === 'simulation'
@@ -65,6 +66,7 @@ export function SimulationControls({
           </button>
           <button
             type="button"
+            aria-pressed={sim.sourceMode === 'extension'}
             onClick={() => void sim.setSource('extension')}
             className={`flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition ${
               sim.sourceMode === 'extension'
@@ -119,6 +121,8 @@ export function SimulationControls({
                 <button
                   key={s}
                   type="button"
+                  aria-pressed={sim.speed === s}
+                  aria-label={`Simulation speed ${s}×`}
                   onClick={() => sim.setSpeed(s)}
                   className={`flex-1 rounded px-2 py-1 font-mono text-xs ${
                     sim.speed === s ? 'bg-zinc-700 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'

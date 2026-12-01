@@ -7,7 +7,7 @@ export interface ParseProgress {
 }
 
 export type WorkerInMessage =
-  | { type: 'parse'; file: File }
+  | { type: 'parse'; files: File[] }
   | { type: 'parse-sample'; jsonText: string; fileName: string };
 
 export type WorkerOutMessage =

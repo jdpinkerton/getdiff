@@ -1,0 +1,48 @@
+name: Verify getdiff
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Types, unit tests, builds and smoke checks
+        run: npm run verify -- --quick
+      - name: Install test browser
+        run: npx playwright install --with-deps chromium
+      - name: Extension pipeline and extractor fixtures
+        run: npm run test:e2e -- dist-extension e2e-screenshots
+      - name: Web app, accessibility and import workflows
+        run: npm run test:e2e:web -- --screenshots
+      - name: Check release boundaries and package review artifacts
+        run: npm run release:prepare
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: synthetic-review-${{ matrix.os }}
+          path: e2e-screenshots/
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        if: success() && matrix.os == 'ubuntu-latest'
+        with:
+          name: getdiff-review-packages
+          path: release/
+          retention-days: 14

@@ -6,7 +6,7 @@
 import { preview } from 'vite';
 import { chromium } from 'playwright';
 import JSZip from 'jszip';
-import { existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -16,6 +16,8 @@ if (!existsSync('dist/index.html')) {
 }
 
 const results = [];
+const screenshots = process.argv.includes('--screenshots') || Boolean(process.env.GETDIFF_E2E_SCREENSHOTS);
+if (screenshots) mkdirSync('e2e-screenshots', { recursive: true });
 const check = (name, ok, detail = '') => {
   results.push(ok);
   console.log(`${ok ? '✓' : '✗'} ${name}${detail ? ` — ${detail}` : ''}`);
@@ -91,21 +93,61 @@ try {
   });
   check('Google Takeout import: ads listed, watched channels not mislabelled as advertisers', Boolean(googleOk));
 
+  // Takeout HTML is parsed as inert data and overlapping export parts are merged.
+  const htmlCard = (title, date) => `<div class="outer-cell"><div class="header-cell">YouTube</div><div class="content-cell mdl-typography--body-1">Watched <a href="https://www.youtube.com/watch?v=synthetic">${title}</a><br><a href="https://www.youtube.com/channel/synthetic">Synthetic Channel</a><br>${date}<br></div></div>`;
+  const historyHtml = '<script>fetch("https://example.invalid/never-run")</script><img src="https://example.invalid/never-load">' + htmlCard('Synthetic Trail', 'Oct 1, 2026, 3:00:00 PM CDT');
+  const htmlPath = join(tmp, 'watch-history.html');
+  writeFileSync(htmlPath, historyHtml);
+  const htmlZip = new JSZip().file('Takeout/YouTube/history/watch-history.html', historyHtml + htmlCard('Synthetic Code', 'Oct 2, 2026, 4:00:00 PM CDT'));
+  const htmlZipPath = join(tmp, 'takeout-part.zip');
+  writeFileSync(htmlZipPath, await htmlZip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
+  await page.locator('input[type="file"]').setInputFiles([htmlPath, htmlZipPath]);
+  check('HTML + ZIP parts combine in the worker with duplicate detection', Boolean(await until(async () => {
+    const t = await text();
+    return /2 activity files/.test(t) && /1 duplicate records skipped/.test(t) && /2 total items recorded/.test(t);
+  })));
+  await page.getByText('Most frequent YouTube channels', { exact: true }).click();
+  check('History shows observed channel frequency separately from inferred interests', await page.getByText('Synthetic Channel', { exact: true }).isVisible());
+
+  const archiveCount = await page.getByLabel('Imported archive').locator('option').count();
+  await page.route('**/parser.worker-*.js', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await route.continue().catch(() => {});
+  });
+  await page.locator('input[type="file"]').setInputFiles(takeoutPath);
+  await page.getByRole('button', { name: 'Cancel import', exact: true }).click();
+  await page.waitForTimeout(1000);
+  check('Cancelling an import leaves no partial archive or error',
+    await page.getByLabel('Imported archive').locator('option').count() === archiveCount && !(await page.getByRole('alert').isVisible()));
+  await page.unroute('**/parser.worker-*.js');
+
   // ---- Identity Diff
   await page.getByRole('button', { name: /Identity Diff/ }).first().click();
   const diffOk = await until(async () => {
     const t = await text();
-    const m = t.match(/Confirmed Overlap\s*(\d+)/i);
+    const m = t.match(/Matched interests\s*(\d+)/i);
     return m && Number(m[1]) >= 1 && /\d+%/.test(t);
   }, 15000);
   const diffText = await text();
-  const sim = diffText.match(/Jaccard Alignment\s*(\d+)%/i)?.[1];
+  const sim = diffText.match(/Tag overlap\s*(\d+)%/i)?.[1];
   check(
     'Identity Diff defaults to the archive with interests and shows overlap + alignment',
     Boolean(diffOk) && !/Archive: watch-history\.json[\s\S]*HISTORY MODE: OFFICIAL GDPR EXPORT\s*watch-history/i.test(diffText),
     `alignment ${sim}%`,
   );
   check('Alignment is a valid percentage', sim !== undefined && Number(sim) >= 0 && Number(sim) <= 100);
+
+  // An archive without official interests must not imply zero agreement.
+  await page.getByLabel('Archive to compare').selectOption({ label: 'Archive: watch-history.json' });
+  check('Google comparison explains missing interests instead of showing a score',
+    await page.getByText('This archive has no official interest tags to compare').isVisible() &&
+    !(await page.getByText('Tag overlap', { exact: true }).isVisible()));
+  await page.getByRole('button', { name: /View archive in History Mode/ }).click();
+  check('Comparison returns to the same selected archive in History Mode',
+    await page.getByLabel('Imported archive').locator('option:checked').evaluate((element) => element.textContent.startsWith('watch-history.json')));
+  await page.getByRole('button', { name: /Compare in Identity Diff/ }).click();
+  check('Compare action preserves the archive the user was viewing', Boolean(await until(() => page.getByText('This archive has no official interest tags to compare').isVisible())));
+  await page.getByLabel('Archive to compare').selectOption({ label: 'Archive: sample-tiktok-export.zip (synthetic)' });
 
   // ---- Zero-Trust Inspector
   await page.getByRole('button', { name: /Network-locked/ }).click();
@@ -114,6 +156,38 @@ try {
   check('Airgap probe: exactly 3/3 channels blocked', probe?.[2] === '3', probe?.[0] ?? 'no result');
   const enforced = /Policy active/.test(await text());
   check('CSP reported active (meta tag + HTTP header)', enforced);
+  const inspector = page.getByRole('dialog', { name: 'Zero-Trust Network Inspector' });
+  check('Inspector receives keyboard focus', await inspector.evaluate((element) => element.contains(document.activeElement)));
+  await page.keyboard.press('Escape');
+  check('Escape closes inspector and returns focus to its trigger', !(await inspector.isVisible()) &&
+    await page.getByRole('button', { name: /Network-locked/ }).evaluate((element) => element === document.activeElement));
+
+  // Responsive layouts and keyboard access use the real production UI.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: /Live Mode/ }).click();
+  check('Narrow layout identifies synthetic activity and the selected view',
+    /Synthetic activity, not your account/.test(await text()) &&
+    await page.getByRole('button', { name: /Live Mode/ }).getAttribute('aria-pressed') === 'true');
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    check(`Dashboard fits a ${width}px viewport`, await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    if (screenshots) await page.screenshot({ path: `e2e-screenshots/ux-mobile-${width}.png`, animations: 'disabled' });
+  }
+  await page.getByRole('button', { name: /History Mode/ }).click();
+  const cell = page.getByRole('button', { name: /^Sun 0:00/ });
+  await cell.focus();
+  await page.keyboard.press('ArrowRight');
+  check('Heatmap supports arrow-key inspection', await page.getByRole('button', { name: /^Sun 1:00/ }).evaluate((element) => element === document.activeElement));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  if (screenshots) {
+    await page.getByRole('button', { name: /Live Mode/ }).click();
+    await until(async () => await page.getByRole('button', { name: /Live Mode/ }).getAttribute('aria-pressed') === 'true');
+    await page.screenshot({ path: 'e2e-screenshots/ux-dashboard.png', animations: 'disabled' });
+    await page.getByRole('button', { name: /Identity Diff/ }).first().click();
+    await until(async () => await page.getByRole('button', { name: /^Identity Diff/ }).first().getAttribute('aria-pressed') === 'true');
+    await page.getByText('Tag overlap', { exact: true }).waitFor({ state: 'visible' });
+    await page.screenshot({ path: 'e2e-screenshots/ux-comparison.png', animations: 'disabled' });
+  }
 
   // ---- Guided tour via ?tour (fresh visitor: own context, empty storage)
   {
@@ -136,7 +210,7 @@ try {
     check('Tour step 3 loads the demo export in History Mode', Boolean(await until(async () => /9 tags/.test(await ttext()), 10000)));
     await next();
     await stepIs(4);
-    check('Tour step 4 shows the Identity Diff', Boolean(await until(async () => /Jaccard Alignment/i.test(await ttext()))));
+    check('Tour step 4 shows the Identity Diff', Boolean(await until(async () => /Tag overlap/i.test(await ttext()))));
     await next();
     await stepIs(5);
     check('Tour step 5 opens the Zero-Trust Inspector', await t.getByRole('button', { name: /Run Airgap Probe/ }).isVisible());

@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { networkMonitor, fingerprintProfile, type CspStatus, type NetworkCategory } from '@/shared/networkMonitor';
 import { useNetworkAudit } from '../hooks';
+import { useDialogFocus } from '../useDialogFocus';
 import type { ShadowProfile } from '@/shared/types';
 
 interface ZeroTrustInspectorModalProps {
@@ -61,6 +62,7 @@ export function ZeroTrustInspectorModal({
   const [showTechDetails, setShowTechDetails] = useState(false);
   const [csp, setCsp] = useState<CspStatus | null>(null);
   const [probeBaseline, setProbeBaseline] = useState<number | null>(null);
+  const dialogRef = useDialogFocus(isOpen, onClose);
 
   useEffect(() => {
     if (isOpen) void networkMonitor.getCspStatus().then(setCsp);
@@ -89,6 +91,7 @@ export function ZeroTrustInspectorModal({
   });
 
   const handleRunProbe = () => {
+    if (probing) return;
     setProbing(true);
     setProbeBaseline(Date.now());
     networkMonitor.runAirgapProbe();
@@ -125,6 +128,11 @@ export function ZeroTrustInspectorModal({
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Zero-Trust Network Inspector"
+        tabIndex={-1}
         className="relative flex max-h-[92vh] w-full max-w-4xl flex-col rounded-xl border border-zinc-700/80 bg-zinc-950 text-zinc-100 shadow-2xl shadow-green-950/20"
         onClick={(e) => e.stopPropagation()}
       >
@@ -238,8 +246,8 @@ export function ZeroTrustInspectorModal({
               <button
                 type="button"
                 onClick={handleRunProbe}
-                disabled={probing}
-                className="flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-zinc-700 hover:text-white disabled:opacity-50"
+                aria-disabled={probing}
+                className="flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-zinc-700 hover:text-white aria-disabled:opacity-50"
               >
                 <Radio className={`size-3.5 ${probing ? 'animate-pulse text-cyan-400' : ''}`} />
                 {probing ? 'Probing…' : 'Run Airgap Probe'}

@@ -7,6 +7,8 @@ dist-extension/
 .DS_Store
 # Never commit real personal data exports
 exports/
+user export examples/
 *.real.zip
 e2e-screenshots/
 release/
+_archive/

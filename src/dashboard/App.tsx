@@ -73,9 +73,10 @@ function ZeroTrustBadge({ onClick, compact = false }: { onClick: () => void; com
     >
       <span className="size-1.5 rounded-full bg-green-400 animate-pulse" />
       <Lock className="size-3 text-green-400" />
-      <span className="whitespace-nowrap">{compact ? '100% local' : 'Network-locked · 100% local'}</span>
+      <span className={`${compact ? '' : 'hidden sm:inline'} whitespace-nowrap`}>{compact ? '100% local' : 'Network-locked · 100% local'}</span>
+      {!compact && <span className="whitespace-nowrap sm:hidden">100% local</span>}
       {!compact && (
-        <span className="rounded bg-green-500/20 px-1 py-0.2 text-[9px] uppercase tracking-wider text-green-300 group-hover:bg-green-500/30">
+        <span className="hidden rounded bg-green-500/20 px-1 py-0.2 text-[9px] uppercase tracking-wider text-green-300 group-hover:bg-green-500/30 sm:inline">
           Inspect
         </span>
       )}
@@ -105,10 +106,20 @@ function LiveView({ sim, onPreviewHud }: { sim: ReturnType<typeof useSimulation>
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-500/20 bg-sky-500/5 px-3 py-2 text-xs text-zinc-300">
+        <p>
+          <strong className="text-sky-300">{sim.sourceMode === 'simulation' ? (sim.running ? 'Demo running' : 'Demo paused') : 'Your feed'}</strong>
+          {' · '}{sim.sourceMode === 'simulation'
+            ? 'Synthetic activity, not your account. Watch the profile change as new items arrive.'
+            : 'Browse YouTube, TikTok or Reddit with the extension enabled to capture activity.'}
+        </p>
+        <span className="text-zinc-400">Profile → Import an export → Compare</span>
+      </div>
       {/* Compact sub-navigation shown in Chrome Side Panel / narrow viewports (< 1024px) */}
       <div className="grid grid-cols-3 gap-1 rounded-lg bg-zinc-900 p-1 ring-1 ring-zinc-800 lg:hidden">
         <button
           type="button"
+          aria-pressed={subPane === 'profile'}
           onClick={() => setSubPane('profile')}
           className={`rounded-md px-2.5 py-1.5 font-mono text-xs font-medium transition ${
             subPane === 'profile' ? 'bg-zinc-800 text-green-400' : 'text-zinc-400 hover:text-zinc-200'
@@ -118,6 +129,7 @@ function LiveView({ sim, onPreviewHud }: { sim: ReturnType<typeof useSimulation>
         </button>
         <button
           type="button"
+          aria-pressed={subPane === 'stream'}
           onClick={() => setSubPane('stream')}
           className={`rounded-md px-2.5 py-1.5 font-mono text-xs font-medium transition ${
             subPane === 'stream' ? 'bg-zinc-800 text-sky-400' : 'text-zinc-400 hover:text-zinc-200'
@@ -127,6 +139,7 @@ function LiveView({ sim, onPreviewHud }: { sim: ReturnType<typeof useSimulation>
         </button>
         <button
           type="button"
+          aria-pressed={subPane === 'controls'}
           onClick={() => setSubPane('controls')}
           className={`rounded-md px-2.5 py-1.5 font-mono text-xs font-medium transition ${
             subPane === 'controls' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
@@ -168,6 +181,8 @@ function LiveView({ sim, onPreviewHud }: { sim: ReturnType<typeof useSimulation>
 
 export function App() {
   const [tab, setTab] = useState<Tab>('live');
+  const [historyArchiveId, setHistoryArchiveId] = useState<number | null>(null);
+  const [diffArchiveId, setDiffArchiveId] = useState<number | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [hudPreviewOpen, setHudPreviewOpen] = useState(false);
   const closeHudPreview = useCallback(() => setHudPreviewOpen(false), []);
@@ -220,11 +235,12 @@ export function App() {
   };
 
   return (
-    <div className="mx-auto flex h-screen max-w-[1600px] flex-col gap-3 p-3 sm:gap-4 sm:p-4">
+    <div className="mx-auto flex h-dvh max-w-[1600px] flex-col gap-3 p-3 sm:gap-4 sm:p-4">
       <header className="flex flex-wrap items-center justify-between gap-2.5">
         <Logo compact={sidePanel} />
         <nav
-          className={`flex gap-1 rounded-lg bg-zinc-900 p-1 ring-1 ring-zinc-800 ${
+          aria-label="Dashboard views"
+          className={`order-last grid w-full grid-cols-3 gap-1 rounded-lg bg-zinc-900 p-1 ring-1 ring-zinc-800 sm:order-none sm:flex sm:w-auto ${
             sidePanel ? 'order-last grid w-full grid-cols-3' : ''
           }`}
         >
@@ -232,12 +248,13 @@ export function App() {
             <button
               key={t.id}
               type="button"
+              aria-pressed={tab === t.id}
               onClick={() => setTab(t.id)}
-              className={`flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left transition sm:px-3 ${
+              className={`flex items-center justify-center gap-1 rounded-md px-1.5 py-2 text-left transition sm:justify-start sm:gap-2 sm:px-3 ${
                 sidePanel ? 'justify-center gap-1.5 px-1.5' : ''
               } ${tab === t.id ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'}`}
             >
-              <t.icon className="size-4 shrink-0" />
+              <t.icon className={`${sidePanel ? '' : 'hidden sm:block'} size-4 shrink-0`} />
               <span>
                 <span className="block whitespace-nowrap text-xs font-medium leading-tight sm:text-sm">
                   {sidePanel ? t.label.replace(' Mode', '') : t.label}
@@ -281,12 +298,15 @@ export function App() {
           <LiveView sim={sim} onPreviewHud={sidePanel ? undefined : () => setHudPreviewOpen(true)} />
         </div>
         {tab === 'history' && (
-          <HistoryView onGoToDiff={() => setTab('diff')} />
+          <HistoryView selectedArchiveId={historyArchiveId} onSelectArchive={setHistoryArchiveId} onGoToDiff={(id) => { setDiffArchiveId(id ?? null); setTab('diff'); }} />
         )}
         {tab === 'diff' && (
           <IdentityDiffView
             sessionId={sid}
-            onGoToHistory={() => setTab('history')}
+            simulated={sim.sourceMode === 'simulation'}
+            selectedArchiveId={diffArchiveId}
+            onSelectArchive={setDiffArchiveId}
+            onGoToHistory={(id) => { setHistoryArchiveId(id ?? null); setTab('history'); }}
           />
         )}
       </main>

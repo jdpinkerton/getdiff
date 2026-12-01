@@ -13,6 +13,7 @@ export function EngineSelector() {
   return (
     <Panel title="Local AI Engine" icon={<Cpu className="size-3.5" />}>
       <div className="grid gap-2 p-3">
+        <p className="text-xs leading-relaxed text-zinc-400">Works immediately with the keyword scorer. Local AI models are optional; WebLLM downloads about 1.1 GB on first use.</p>
         {ORDER.map((kind) => {
           const info = ENGINE_INFO[kind];
           const avail = snap.availability[kind];
@@ -24,12 +25,13 @@ export function EngineSelector() {
             <button
               key={kind}
               type="button"
+              aria-pressed={active}
               disabled={unavailable || (active && status?.state === 'loading')}
               onClick={() => void engineController.select(kind)}
               title={avail?.reason}
               className={`group rounded-lg border p-2.5 text-left transition ${
                 active ? 'border-green-500/50 bg-green-500/5' : 'border-zinc-800 hover:border-zinc-600'
-              } disabled:cursor-not-allowed ${unavailable ? 'opacity-40' : ''}`}
+              } disabled:cursor-not-allowed`}
             >
               <div className="flex items-center gap-2">
                 <Icon className={`size-4 ${active ? 'text-green-400' : 'text-zinc-400'}`} />

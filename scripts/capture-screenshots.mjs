@@ -20,11 +20,11 @@ try {
   await page.goto('http://localhost:4179/');
   // Let the simulated persona stream ~8 events so the profile has substance.
   await page.waitForTimeout(16000);
-  await page.screenshot({ path: `${OUT}/dashboard.png` });
+  await page.screenshot({ path: `${OUT}/dashboard.png`, animations: 'disabled' });
 
   await page.getByRole('button', { name: /Preview extension HUD/ }).click();
   await page.waitForTimeout(3000);
-  await page.screenshot({ path: `${OUT}/hud-preview.png` });
+  await page.screenshot({ path: `${OUT}/hud-preview.png`, animations: 'disabled' });
 
   if (errors.length) throw new Error(`Page errors: ${errors.join(' | ')}`);
   console.log(`✓ Screenshots written to ${OUT}`);

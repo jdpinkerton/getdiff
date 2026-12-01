@@ -53,6 +53,8 @@ export interface InferredTag {
   confidence: number;
   /** Short human-readable evidence snippets (hashtags, advertisers, captions). */
   evidence: string[];
+  /** Number of distinct positively weighted feed items, not a probability. */
+  supportCount?: number;
 }
 
 export type EngineKind = 'heuristic' | 'chrome-ai' | 'webllm';
@@ -97,6 +99,16 @@ export interface GdprArchiveSummary {
   fileName: string;
   inferredInterests: string[];
   advertisers: string[];
+  /** Import coverage, not inferred interests. Optional for older stored archives. */
+  importDetails?: {
+    filesRead: number;
+    filesSkipped: number;
+    duplicatesSkipped: number;
+    invalidEntries: number;
+    formats: string[];
+    activityTypes: Array<{ label: string; count: number }>;
+    topSources: Array<{ label: string; count: number }>;
+  };
   /** 7 (Sun..Sat) x 24 (hour) activity counts. */
   activityHeatmap: number[][];
   stats: {

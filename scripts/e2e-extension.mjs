@@ -14,6 +14,7 @@ import { chromium } from 'playwright';
 import { existsSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { extensionChromiumExecutable } from './lib/env.mjs';
 import {
   REDDIT_HTML,
   REDDIT_ITEMS,
@@ -27,7 +28,7 @@ import {
 } from './e2e-fixtures.mjs';
 
 const EXT = resolve(process.argv[2] ?? 'dist-extension');
-const SHOTS = process.argv[3] ? resolve(process.argv[3]) : null;
+const SHOTS = process.argv[3] || process.env.GETDIFF_E2E_SCREENSHOTS ? resolve(process.argv[3] || process.env.GETDIFF_E2E_SCREENSHOTS) : null;
 if (!existsSync(join(EXT, 'manifest.json'))) {
   console.error(`No built extension at ${EXT} — run \`npm run build:all\` first.`);
   process.exit(1);
@@ -43,8 +44,9 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: join(SHOTS, 
 
 // ---- Browser ----------------------------------------------------------------
 const userDataDir = mkdtempSync(join(tmpdir(), 'getdiff-e2e-'));
+const executablePath = extensionChromiumExecutable();
 const ctx = await chromium.launchPersistentContext(userDataDir, {
-  ...(process.env.GETDIFF_CHROMIUM ? { executablePath: process.env.GETDIFF_CHROMIUM } : { channel: 'chromium' }),
+  ...(executablePath ? { executablePath } : { channel: 'chromium' }),
   headless: true,
   viewport: { width: 1280, height: 800 },
   args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
@@ -114,7 +116,10 @@ const allEvents = async () =>
   );
 /** Open a feed page, scroll past `n` items, and return the n new buffered events. */
 async function captureFeed(url, n, dwellMs = 800) {
-  const before = (await allEvents()).length;
+  const started = Date.now();
+  const hostname = new URL(url).hostname;
+  const platform = hostname.includes('tiktok') ? 'tiktok' : hostname.includes('reddit') ? 'reddit' : 'youtube';
+  const captured = async () => (await allEvents()).filter((event) => event.platform === platform && event.ts >= started);
   const p = await ctx.newPage();
   activeFeed = p;
   watch(p, new URL(url).hostname);
@@ -122,8 +127,8 @@ async function captureFeed(url, n, dwellMs = 800) {
   await p.waitForTimeout(800);
   await p.screenshot();
   await scrollItems(p, n, dwellMs);
-  await until(async () => (await allEvents()).length >= before + n);
-  const evs = (await allEvents()).slice(before);
+  await until(async () => (await captured()).length >= n);
+  const evs = await captured();
   return { page: p, evs };
 }
 const stored = async () =>
@@ -203,7 +208,7 @@ try {
   await hudClick(feed, 'gd-expand-btn');
   await feed.waitForTimeout(300);
   t = await hudText(feed);
-  check('HUD expands into Shadow Profile drawer', /Inferred Targeting Signals/.test(t));
+  check('HUD expands into Shadow Profile drawer', /Inferred Content Signals/.test(t));
   await shot(feed, '4-hud-drawer');
   await hudClick(feed, 'gd-tab-stream');
   await feed.waitForTimeout(300);

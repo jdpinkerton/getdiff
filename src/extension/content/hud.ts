@@ -669,7 +669,7 @@ export class InPageHud {
     const vulnsHtml =
       vulns.length > 0
         ? `<div class="gd-vuln-box">
-             <div class="gd-section-label gd-amber">⚠ Targeted Vulnerabilities</div>
+             <div class="gd-section-label gd-amber">⚠ Possible Sensitive Signals</div>
              <div class="gd-chips">
                ${vulns.map((v: string) => `<span class="gd-chip-vuln">${escapeHtml(v)}</span>`).join('')}
              </div>
@@ -699,8 +699,9 @@ export class InPageHud {
 
     return `
       <div class="gd-summary">${escapeHtml(this.profile.summary)}</div>
+      <div class="gd-empty-sub">Content estimates, not the platform's private profile. Scores are signal strength, not probabilities.</div>
       ${vulnsHtml}
-      <div class="gd-section-label">Inferred Targeting Signals</div>
+      <div class="gd-section-label">Inferred Content Signals</div>
       <div class="gd-tag-list">${tagsHtml}</div>
     `;
   }

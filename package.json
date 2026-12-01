@@ -2,7 +2,7 @@
   "name": "getdiff",
   "private": true,
   "version": "0.1.0",
-  "description": "Zero-Trust Algorithmic Auditor \u2014 100% client-side shadow-profile profiler and GDPR export visualizer.",
+  "description": "Zero-Trust Algorithmic Auditor — 100% client-side shadow-profile profiler and GDPR export visualizer.",
   "homepage": "https://jdpinkerton.github.io/getdiff/",
   "repository": {
     "type": "git",
@@ -24,12 +24,16 @@
     "test": "vitest run",
     "test:e2e": "node scripts/e2e-extension.mjs",
     "test:e2e:web": "node scripts/e2e-webapp.mjs",
-    "verify": "node scripts/verify.mjs"
+    "verify": "node scripts/verify.mjs",
+    "repair:test-browser": "node scripts/repair-test-browser.mjs",
+    "release:prepare": "node scripts/prepare-release.mjs"
   },
   "dependencies": {
     "@mlc-ai/web-llm": "^0.2.86",
+    "@zip.js/zip.js": "^2.24.0",
     "dexie": "^4.4.6",
     "dexie-react-hooks": "^4.4.0",
+    "htmlparser2": "^12.0.0",
     "jszip": "^3.10.2",
     "lucide-react": "^1.57.0",
     "react": "^19.3.1",

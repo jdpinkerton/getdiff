@@ -5,7 +5,7 @@
 
 ---
 
-## Current Status: Project Complete (Phases 1-4 Complete & Verified)
+## Current Status: Review Ready — All Automated Checks Pass; Live Signed-In / Native Browser Checks Remain
 
 ### Phase 1: Foundation & Simulation Loop ✅
 - [x] **Universal Context & Rules:** `AGENTS.md`, `CLAUDE.md`, and `PROGRESS.md` initialized and synchronized.
@@ -214,6 +214,35 @@
 
 ---
 
+### Windows Baseline Review (2026-10-29, Codex)
+- Confirmed the latest implementation commit is `d10d25c` (overlay controls, 2026-10-17); `AGENTS.md` and `CLAUDE.md` remain identical.
+- Added `user export examples/` to `.gitignore`: the user identified its contents as real personal Google exports. Keep these archives local; never commit them or copy their contents into fixtures, logs, screenshots, or documentation.
+- Restored missing `playwright` and `vitest` using `npm.cmd run setup`; npm also synchronized the existing Node engine requirement into the lockfile.
+- Fixed Windows subprocess execution in `scripts/lib/env.mjs`: only `.cmd`/`.bat` wrappers use a shell. Running Node directly preserves `C:\Program Files\...` and arguments containing spaces; smoke checks and Chromium detection now work outside the restricted environment.
+- Baseline: TypeScript, all 36 unit tests, web + extension builds, four smoke checks, and 21 web-app browser checks passed. The extension browser suite cannot start full Chromium on this machine (`launchPersistentContext: spawn UNKNOWN`), including a direct launch without extension arguments. Do not count this suite as passed. Browser tests need access to the installed Playwright browser in the user's profile.
+- UI/UX audit and fixes: persistent synthetic-demo context and workflow guidance; readable profile values; estimate/score explanations; plain-language comparison metrics; a missing-interests explanation instead of misleading zero scores; JSON/single-file import requirements; immediate import lock and same-file retry; accessible selection states, focus outlines, reduced motion, and heatmap arrow-key navigation; inspector dialog focus, Escape, and return to trigger. Responsive checks identified and fixed a header overflow at 320px.
+- Fixed archive selection across History → Compare → History navigation and replaced the comparison's initial empty-state flash with a local-data loading state.
+- Final web verification: **30/30 browser checks pass**, including missing-interest comparisons, preserving archive selection, inspector keyboard behavior, 320/390px layouts and heatmap navigation. `npm.cmd run verify -- --quick` passes all seven non-browser stages (36 unit tests); `npm.cmd run build:all` also passes after the final loading-state change. Reinstalling official Chromium with `npx.cmd playwright install --force chromium` did not resolve the full-browser `spawn UNKNOWN` failure; the extension suite remains blocked before any checks run. The web suite uses the working headless-shell executable. No full-verification success is claimed.
+- Capture synthetic-only review screenshots with `npm.cmd run test:e2e:web -- --screenshots`; outputs go to ignored `e2e-screenshots/`. The production dashboard was also inspected interactively at desktop and 320px widths. Real-feed DOM behavior and browser Side Panel chrome remain manual checks.
+- Reproduce full verification with `npm.cmd run verify`; launch the production app with `npm.cmd start`.
+
+### Real-export compatibility, inference audit and release preparation ✅ (2026-10-29, Codex)
+- User authorized local validation against their private Google exports and requested release preparation only: **do not publish or push**.
+- ZIP-directory inspection found HTML Takeout activity, including histories inside multi-GB archives. Added `@zip.js/zip.js` native Blob-based selective reading (no whole-ZIP buffering) and `htmlparser2` SAX parsing in the worker (no rendered HTML, script execution or external asset loads). Existing JSZip remains for synthetic exports/packaging.
+- Added HTML + JSON activity collection, multi-file selection, overlap de-duplication, coverage metadata, channel frequencies distinguished from interests/advertisers, explicit date-zone handling, and import cancellation. Bounds: 30 selected files, 64 MB per extracted history, 256 MB history per import, 500,000 distinct records. Unrelated ZIP entries are ignored. Google and TikTok cannot be merged in one import.
+- Local parser validation passed on every private archive group containing supported history, with no date-format failures. No private content was copied into fixtures, screenshots, tracked files or logs; local-only validation helpers are under ignored `exports/`.
+- Private exports passed both local parser checks and a combined browser-worker import using an ephemeral browser profile with outside requests blocked. Only aggregate pass/fail/coverage information was logged. The user's normal dashboard storage was not populated with private data.
+- Scoring audit: distinct-content support counts now cap thin/repeated evidence; demographic/emotional estimates require corroboration; disliked ads no longer get a positive commercial floor. Prompts explicitly treat feed text as untrusted and prohibit unsupported certainty. UI exposes evidence in keyboard-accessible disclosures.
+- Comparison audit: exact labels outrank broad high-score matches; software and device/gadget topics no longer collapse together. Only interest tags contribute to the overlap metric; demographic, psychological and commercial estimates remain visible separately.
+- Windows Chromium issue resolved with an unchanged runtime copy in ignored `node_modules/.cache/getdiff-chromium/`. `npm.cmd run repair:test-browser` reproduces this local path workaround for error 14001; no security/registry changes. Extension tests automatically discover the cache.
+- The three apparent Reddit failures were test cross-tab contamination from a late TikTok visibility flush. Capture now isolates platform and entry time, preserving the actual extractor assertions.
+- **Final `npm.cmd run verify`: every stage passes**, with **47 unit tests, 54 extension e2e checks, 33 web e2e checks**, types, both builds and all smoke tests. Browser checks include inert HTML, merged ZIP parts, duplicate detection, cancellation, selection continuity, keyboard dialogs/heatmap and narrow layouts.
+- Public live probes were attempted with a fresh profile, without login/actions. YouTube was unreachable; TikTok and Reddit returned pages without matching feed content. These are **unverified**, not successful selector audits. Native Side Panel browser chrome and signed-in feeds remain manual checks. Optional on-device LLMs remain hardware-dependent and were not downloaded/tested.
+- Added Windows/Linux verification under `.github/workflows/ci.yml` (mirrored in `ci/github-actions-ci.yml`), using synthetic data only. It has not run remotely because nothing has been pushed. Deployment remains disabled.
+- `npm.cmd run release:prepare` passes: checks build boundaries and known private-export paths, produces web/extension review ZIPs and SHA-256 checksums in ignored `release/`, and performs no publishing. `docs/RELEASE_REVIEW.md` records import limits, hosting requirements, reproduction and remaining checks. Netlify build runtime matches the verified Node 24 environment.
+- Final visual QA refreshed the synthetic dashboard, HUD preview and Side Panel README images. HUD uncertainty wording now matches the dashboard. Final screenshot-enabled `npm.cmd run verify` passes all nine stages (47 unit, 54 extension, 33 web checks); the HUD assertion was updated with its clarified label. Verification output now preserves failure lines even when the tail of a long suite would hide them.
+- Real Edge troubleshooting: user confirmed the localhost bridge reports connected and the Side Panel opens through Edge's Extensions menu. Read-only inspection of the getdiff menu on TikTok found global **Pause getdiff everywhere** checked, while site access and Show in-page overlay were enabled. Left the menu open for the user to resume auditing; no browser permissions/settings were changed and no feed content was saved to project files. Live TikTok event capture remains unverified until resumed.
+
 ## How to Run & Test All Phases
 
 ### 0. Quickest
@@ -235,9 +264,9 @@ Compiles web app to `dist/` (including `dist/_headers`) and standalone extension
 node scripts/smoke-test-phase3.mjs
 node scripts/smoke-test-phase4.mjs
 npx.cmd playwright install chromium   # once
-npm.cmd test                          # 36 unit tests
-npm.cmd run test:e2e                  # real-browser extension test, 28 checks (needs build:all first)
-npm.cmd run test:e2e:web              # web-app test, 11 checks (needs build first)
+npm.cmd test                          # 47 unit tests
+npm.cmd run test:e2e                  # real-browser extension test, 54 checks (needs build:all first)
+npm.cmd run test:e2e:web              # web-app test, 33 checks (needs build first)
 node scripts/capture-screenshots.mjs  # optional: refresh README screenshots (needs npm run build)
 ```
 

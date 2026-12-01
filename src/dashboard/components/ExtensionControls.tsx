@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown, Copy, Power, X } from 'lucide-react';
+import { useDialogFocus } from '../useDialogFocus';
 import {
   AUDITED_SITES,
   DEFAULT_SETTINGS,
@@ -255,11 +256,15 @@ function CopyText({ text }: { text: string }) {
 
 /** Explains what keeps running where, and the ways to switch each part off. */
 export function TurnOffHelp({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const dialogRef = useDialogFocus(open, onClose);
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-[75] flex items-center justify-center bg-black/70 p-4" onClick={onClose}>
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
+        aria-modal="true"
         aria-label="How to turn getdiff off"
         className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-950 p-5 text-sm text-zinc-300 shadow-2xl"
         onClick={(e) => e.stopPropagation()}

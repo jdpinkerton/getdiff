@@ -79,7 +79,9 @@ export function buildIsStale() {
 /** Run a command with inherited output. Resolves to the exit code. */
 export function run(cmd, args, opts = {}) {
   return new Promise((res) => {
-    const child = spawn(cmd, args, { cwd: ROOT, stdio: 'inherit', shell: isWindows, ...opts });
+    // Only Windows batch wrappers need a shell. Executables such as Node must
+    // run directly so spaces in their paths and argument quoting stay intact.
+    const child = spawn(cmd, args, { cwd: ROOT, stdio: 'inherit', shell: isWindows && /\.(cmd|bat)$/i.test(cmd), ...opts });
     child.on('exit', (code) => res(code ?? 1));
     child.on('error', () => res(1));
   });
@@ -87,7 +89,7 @@ export function run(cmd, args, opts = {}) {
 
 /** Run a command quietly, capturing output (for the verify summary). */
 export function runQuiet(cmd, args, opts = {}) {
-  const r = spawnSync(cmd, args, { cwd: ROOT, encoding: 'utf8', shell: isWindows, maxBuffer: 64 * 1024 * 1024, ...opts });
+  const r = spawnSync(cmd, args, { cwd: ROOT, encoding: 'utf8', shell: isWindows && /\.(cmd|bat)$/i.test(cmd), maxBuffer: 64 * 1024 * 1024, ...opts });
   return { code: r.status ?? 1, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
 }
 
@@ -106,7 +108,14 @@ export function openBrowser(url) {
 }
 
 /** Is Playwright's Chromium installed? (Needed only for the browser test suites.) */
+export function extensionChromiumExecutable() {
+  if (process.env.GETDIFF_CHROMIUM) return process.env.GETDIFF_CHROMIUM;
+  const local = join(ROOT, 'node_modules', '.cache', 'getdiff-chromium', 'chrome.exe');
+  return isWindows && existsSync(local) ? local : undefined;
+}
+
 export function playwrightChromiumInstalled() {
+  if (extensionChromiumExecutable()) return existsSync(extensionChromiumExecutable());
   if (process.env.GETDIFF_CHROMIUM) return existsSync(process.env.GETDIFF_CHROMIUM);
   const r = runQuiet(process.execPath, ['-e', "const {chromium}=require('playwright');process.stdout.write(chromium.executablePath())"]);
   return r.code === 0 && existsSync(r.out.trim());
